@@ -1,0 +1,206 @@
+//! Signing in with Google or GitHub from the desktop. The browser comes back
+//! to a one-time listener on 127.0.0.1 (OAuth's loopback redirect for native
+//! apps, RFC 8252), on a fixed port because Clerk sends people back only to
+//! addresses on its allowlist. What comes back (a nonce that lets the app
+//! take over the sign-in it started) is useless without the client token the
+//! app keeps, so nothing else on this computer can use it.
+
+use std::io::{ErrorKind, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, Manager};
+
+/// The port the browser comes back to: http://127.0.0.1:47823/auth/callback.
+pub const PORT: u16 = 47823;
+const PATH: &str = "/auth/callback";
+/// Which listener is current: starting another sign-in retires the last one.
+static CURRENT: AtomicU64 = AtomicU64::new(0);
+/// How long a sign-in may take in the browser.
+const WAIT: Duration = Duration::from_secs(600);
+/// Clerk's codes for "new here: make the account", which aren't failures.
+const TRANSFERS: [&str; 2] = ["external_account_not_found", "external_account_exists"];
+
+/// Starts listening and returns the port. When the browser comes back, the
+/// window is brought forward and `auth-callback` carries the query string
+/// (`rotating_token_nonce=…`, or `__clerk_status=failed&__clerk_error_code=…`).
+pub fn listen(app: AppHandle) -> Result<u16, String> {
+    let me = CURRENT.fetch_add(1, Ordering::SeqCst) + 1;
+    let listener = bind(PORT)?;
+    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    std::thread::spawn(move || {
+        let deadline = Instant::now() + WAIT;
+        while Instant::now() < deadline && CURRENT.load(Ordering::SeqCst) == me {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    if let Some(query) = answer(stream) {
+                        let _ = app.emit("auth-callback", query);
+                        if let Some(window) = app.get_webview_window("main") {
+                            let _ = window.unminimize();
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                        }
+                        return;
+                    }
+                }
+                Err(e) if e.kind() == ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(100)),
+                Err(_) => return,
+            }
+        }
+    });
+    Ok(PORT)
+}
+
+/// Binds the port, waiting a moment for a sign-in started just before to let
+/// go of it (its listener checks every tenth of a second).
+fn bind(port: u16) -> Result<TcpListener, String> {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match TcpListener::bind(("127.0.0.1", port)) {
+            Ok(listener) => return Ok(listener),
+            Err(e) if e.kind() == ErrorKind::AddrInUse && Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+            Err(e) if e.kind() == ErrorKind::AddrInUse => {
+                return Err(format!(
+                    "Signing in with Google or GitHub needs port {port}, and another program is using it. Close it and try again, or sign in with an email code."
+                ))
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+}
+
+/// Answers one browser request. The callback gets a page saying how sign-in
+/// went, and its query string is returned (empty when the browser brought
+/// nothing back, which the app reports as not finished rather than waiting
+/// on); anything else (a favicon) gets a 404.
+fn answer(mut stream: TcpStream) -> Option<String> {
+    let _ = stream.set_nonblocking(false);
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let mut buf = [0u8; 8192];
+    let n = stream.read(&mut buf).ok()?;
+    let request = String::from_utf8_lossy(&buf[..n]);
+    let query = callback_query(&request).map(str::to_string);
+    let reply = match &query {
+        Some(query) => page(!query.is_empty() && !failed(query)),
+        None => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
+    };
+    let _ = stream.write_all(reply.as_bytes());
+    // Let the browser hang up first, so the port isn't left waiting to close
+    // (TIME_WAIT) and can be listened on again at once.
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let _ = stream.read(&mut buf);
+    query
+}
+
+/// The query string of a `GET /auth/callback[?…]` request line ("" without one).
+fn callback_query(request: &str) -> Option<&str> {
+    let mut parts = request.lines().next()?.split_whitespace();
+    if parts.next()? != "GET" {
+        return None;
+    }
+    let target = parts.next()?;
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    (path == PATH).then_some(query)
+}
+
+/// Whether the sign-in came back failed (not merely "new here").
+fn failed(query: &str) -> bool {
+    let pairs: Vec<(&str, &str)> = query.split('&').filter_map(|p| p.split_once('=')).collect();
+    let has = |key: &str, value: &str| pairs.iter().any(|&(k, v)| k == key && v == value);
+    let transfer = pairs.iter().any(|&(k, v)| k == "__clerk_error_code" && TRANSFERS.contains(&v));
+    pairs.iter().any(|&(k, _)| k == "error") || (has("__clerk_status", "failed") && !transfer)
+}
+
+fn page(ok: bool) -> String {
+    let (title, text) = if ok {
+        ("You're signed in", "You can close this tab and go back to Thought Desk.")
+    } else {
+        ("Sign-in didn't finish", "Go back to Thought Desk and try again.")
+    };
+    let body = format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>{title} · Thought Desk</title>\
+         <meta name=\"viewport\" content=\"width=device-width\"><style>\
+         body{{margin:0;height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif;\
+         background:#f6f6f7;color:#1d1d1f}}@media(prefers-color-scheme:dark){{body{{background:#0f0f10;color:#f5f5f7}}}}\
+         main{{text-align:center;padding:24px}}h1{{font-size:22px;font-weight:600;margin:0 0 8px}}p{{margin:0;opacity:.7}}\
+         </style></head><body><main><h1>{title}</h1><p>{text}</p></main></body></html>"
+    );
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_only_the_callback() {
+        assert_eq!(callback_query("GET /auth/callback?rotating_token_nonce=abc HTTP/1.1\r\nHost: x\r\n"), Some("rotating_token_nonce=abc"));
+        assert_eq!(callback_query("GET /auth/callback?__clerk_status=failed HTTP/1.1"), Some("__clerk_status=failed"));
+        assert_eq!(callback_query("GET /auth/callback HTTP/1.1"), Some(""), "back with nothing: still the callback");
+        for other in ["GET /favicon.ico HTTP/1.1", "GET /favicon.ico?x=1 HTTP/1.1", "POST /auth/callback?code=abc HTTP/1.1", ""] {
+            assert_eq!(callback_query(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn tells_a_failure_from_a_new_account() {
+        assert!(!failed("rotating_token_nonce=abc"));
+        assert!(failed("__clerk_status=failed&__clerk_error_code=oauth_access_denied"));
+        assert!(failed("__clerk_status=failed"));
+        assert!(failed("error=access_denied&error_description=No"));
+        assert!(!failed("__clerk_status=failed&__clerk_error_code=external_account_not_found&rotating_token_nonce=abc"));
+    }
+
+    /// The browser's side of a sign-in coming back: it sends the request and
+    /// reads the reply, then hangs up (as browsers do after "Connection:
+    /// close") or, if `lingers`, waits for the app to.
+    fn browse(port: u16, path: &str, lingers: bool) -> String {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.write_all(format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").as_bytes()).unwrap();
+        let mut reply = Vec::new();
+        let mut buf = [0u8; 4096];
+        loop {
+            let n = s.read(&mut buf).unwrap();
+            reply.extend_from_slice(&buf[..n]);
+            if n == 0 || (!lingers && reply.ends_with(b"</html>")) {
+                return String::from_utf8(reply).unwrap();
+            }
+        }
+    }
+
+    /// One sign-in coming back to a listener on `port`; returns the page.
+    fn sign_in(port: u16, query: &str, lingers: bool) -> String {
+        let listener = bind(port).expect("the port is free");
+        let port = listener.local_addr().unwrap().port();
+        let path = format!("{PATH}?{query}");
+        let browser = std::thread::spawn(move || browse(port, &path, lingers));
+        let (stream, _) = listener.accept().unwrap();
+        assert_eq!(answer(stream).as_deref(), Some(query));
+        browser.join().unwrap()
+    }
+
+    #[test]
+    fn answers_the_browser_and_lets_go_of_the_port() {
+        let port = bind(0).unwrap().local_addr().unwrap().port();
+        let reply = sign_in(port, "rotating_token_nonce=xyz", false);
+        assert!(reply.starts_with("HTTP/1.1 200 OK"), "{reply}");
+        assert!(reply.contains("You're signed in"));
+        // Another sign-in right after listens on the same port, even after a
+        // browser that didn't hang up.
+        assert!(sign_in(port, "__clerk_status=failed&__clerk_error_code=oauth_access_denied", true).contains("Sign-in didn't finish"));
+        assert!(sign_in(port, "rotating_token_nonce=abc", false).contains("You're signed in"));
+    }
+
+    #[test]
+    fn coming_back_with_nothing_says_it_didnt_finish() {
+        let port = bind(0).unwrap().local_addr().unwrap().port();
+        let listener = bind(port).unwrap();
+        let browser = std::thread::spawn(move || browse(port, PATH, false));
+        let (stream, _) = listener.accept().unwrap();
+        assert_eq!(answer(stream).as_deref(), Some(""), "the app hears about it, so it stops waiting");
+        assert!(browser.join().unwrap().contains("Sign-in didn't finish"));
+    }
+}
