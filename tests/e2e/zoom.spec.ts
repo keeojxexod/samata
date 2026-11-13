@@ -5,7 +5,7 @@ import { test, expect, open } from './fixtures';
 import type { Page } from '@playwright/test';
 
 const zoom = (page: Page) => page.evaluate(() => Number(document.documentElement.style.zoom || 1));
-const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('thoughtdesk.prefs.v1') || '{}').zoom ?? 1);
+const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('samata.prefs.v1') || localStorage.getItem('thoughtdesk.prefs.v1') || '{}').zoom ?? 1);
 
 test('zooming with the wheel, the keyboard and Settings', async ({ page }) => {
   await open(page);

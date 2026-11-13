@@ -10,7 +10,7 @@ import { prefs } from './lib/prefs.svelte';
 
 type Row = PageMeta & { content: string; text: string };
 
-const KEY = 'thoughtdesk.devmock.v2';
+const KEY = 'samata.devmock.v2';
 // `?fresh` in the address: start like a new install (just the welcome page,
 // no sample courses, assignments or databases) to see the first run.
 // Marks the browser stand-in (see platform.ts).
@@ -29,13 +29,13 @@ try {
     .catch(() => {});
 } catch {}
 const FRESH = new URLSearchParams(location.search).has('fresh');
-if (FRESH) for (const k of Object.keys(localStorage)) if (k.startsWith('thoughtdesk.')) localStorage.removeItem(k);
+if (FRESH) for (const k of Object.keys(localStorage)) if (k.startsWith('samata.') || k.startsWith('thoughtdesk.')) localStorage.removeItem(k);
 // The welcome screen only shows in the preview with `?welcome` (so test runs,
 // each a "new install", go straight to the app).
 prefs.welcomed = !new URLSearchParams(location.search).has('welcome');
 const load = (): Row[] => {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? '') as Row[];
+    return JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem('thoughtdesk.devmock.v2') ?? '') as Row[];
   } catch {
     return [];
   }
@@ -169,8 +169,8 @@ interface PlannerData {
   sessions: OccurrencePage[];
   reviews: (CardReview & { pageId: string; cardId: string })[];
 }
-const PLANNER_KEY = 'thoughtdesk.devmock.planner.v1';
-const BLOBS_KEY = 'thoughtdesk.devmock.blobs.v1';
+const PLANNER_KEY = 'samata.devmock.planner.v1';
+const BLOBS_KEY = 'samata.devmock.blobs.v1';
 const iso = (offset: number) => {
   const d = new Date();
   d.setDate(d.getDate() + offset);
@@ -178,7 +178,7 @@ const iso = (offset: number) => {
 };
 const loadPlanner = (): PlannerData | null => {
   try {
-    return JSON.parse(localStorage.getItem(PLANNER_KEY) ?? '') as PlannerData;
+    return JSON.parse(localStorage.getItem(PLANNER_KEY) ?? localStorage.getItem('thoughtdesk.devmock.planner.v1') ?? '') as PlannerData;
   } catch {
     return null;
   }
@@ -186,7 +186,7 @@ const loadPlanner = (): PlannerData | null => {
 /** File bytes as data URLs, keyed by stored name (stands in for the files/ folder). */
 const blobs: Record<string, string> = (() => {
   try {
-    return JSON.parse(localStorage.getItem(BLOBS_KEY) ?? '{}');
+    return JSON.parse(localStorage.getItem(BLOBS_KEY) ?? localStorage.getItem('thoughtdesk.devmock.blobs.v1') ?? '{}');
   } catch {
     return {};
   }
@@ -395,10 +395,10 @@ interface MockDb {
   schemas: Record<string, DatabaseSchema & { nextNumber: number }>;
   rows: Record<string, { sortKey: string; number: number; cells: Record<string, CellValue>; template?: boolean }>;
 }
-const DB_KEY = 'thoughtdesk.devmock.databases.v1';
+const DB_KEY = 'samata.devmock.databases.v1';
 const dbData: MockDb = (() => {
   try {
-    return JSON.parse(localStorage.getItem(DB_KEY) ?? '') as MockDb;
+    return JSON.parse(localStorage.getItem(DB_KEY) ?? localStorage.getItem('thoughtdesk.devmock.databases.v1') ?? '') as MockDb;
   } catch {
     return { schemas: {}, rows: {} };
   }
@@ -452,7 +452,7 @@ function mockCreateDatabase(parentId: string | null, title: string, icon: string
 }
 
 // A database to look at in the preview.
-if (!FRESH && !Object.keys(dbData.schemas).length && !localStorage.getItem(DB_KEY)) {
+if (!FRESH && !Object.keys(dbData.schemas).length && !localStorage.getItem(DB_KEY) && !localStorage.getItem('thoughtdesk.devmock.databases.v1')) {
   const t = TEMPLATES.find((x) => x.key === 'reading')!;
   const books: [string, string, string, string[], number, string?][] = [
     ['The Left Hand of Darkness', 'Ursula K. Le Guin', 'finished', ['fiction'], 304, 'r5'],

@@ -1,8 +1,7 @@
-# Contributing to Thought Desk
+# Contributing to Samata
 
 Thanks for helping. Bug reports, performance measurements, fixes, testing in
-other languages and ideas are all welcome. You can also chat with us on
-[Discord](https://discord.gg/JEaUHwz5bP).
+other languages and ideas are all welcome.
 
 ## Before you start
 
@@ -59,7 +58,7 @@ big pages, a 49,000-row table and memory.
   add a screenshot or a short clip.
 - **Match the code around it:** its naming, its comments (they explain *why*,
   not *what*), and its style.
-- **Keep it light.** Thought Desk is meant to start fast and use little
+- **Keep it light.** Samata is meant to start fast and use little
   memory, so please discuss new dependencies first.
 - **Data is precious.** Changes to the database schema need a migration and
   a test, and must never lose or rewrite what people already have.
@@ -78,5 +77,5 @@ fit the AGPL, while promising it stays available as open source.
 
 Contributions are released under the project's
 [GNU AGPL v3.0 or later](LICENSE). The licence covers the code, not the
-Thought Desk name or logo: forks and redistributed versions need their own
+Samata name or logo: forks and redistributed versions need their own
 name and logo.

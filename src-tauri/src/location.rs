@@ -22,7 +22,7 @@ pub struct Location {
     pub dir: PathBuf,
     /// The app's own folder (where `location.json` lives).
     pub default_dir: PathBuf,
-    /// Set by THOUGHTDESK_DATA_DIR, which wins over any choice.
+    /// Set by SAMATA_DATA_DIR (or legacy THOUGHTDESK_DATA_DIR), which wins over any choice.
     pub from_env: bool,
     /// Whether `dir` is one the user chose.
     pub chosen: bool,

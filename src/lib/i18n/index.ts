@@ -113,13 +113,14 @@ if (import.meta.env.DEV) LANGUAGES.push({ code: PSEUDO, name: '[Ƥşḗŭḓǿ]'
 
 // ------------------------------------------------------ choosing one
 
-const STORE = 'thoughtdesk.language';
+const STORE = 'samata.language';
+const LEGACY_STORE = 'thoughtdesk.language';
 /** "system" or a language's code. */
 export type Choice = string;
 
 function readChoice(): Choice {
   try {
-    return localStorage.getItem(STORE) || 'system';
+    return localStorage.getItem(STORE) || localStorage.getItem(LEGACY_STORE) || 'system';
   } catch {
     return 'system';
   }
@@ -339,8 +340,12 @@ export const i18n = {
   /** Keeps a new choice for the next start; false if it couldn't be kept. The caller then reloads the window (td:reload). */
   choose(next: Choice): boolean {
     try {
-      if (next === 'system') localStorage.removeItem(STORE);
-      else localStorage.setItem(STORE, next);
+      if (next === 'system') {
+        localStorage.removeItem(STORE);
+        localStorage.removeItem(LEGACY_STORE);
+      } else {
+        localStorage.setItem(STORE, next);
+      }
       this.choice = next;
       return true;
     } catch {

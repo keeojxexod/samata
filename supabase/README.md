@@ -1,6 +1,6 @@
 # Supabase
 
-Thought Desk keeps notes on the device. Supabase (project `thought-desk-europe`, ref `nbzojbfkkpeisitbkwpg`) holds only what friends and live co-editing need: profiles, friendships, presence and session invites. Clerk signs people in, and Supabase trusts the session tokens it issues (Third-Party Auth, see [SETUP.md](SETUP.md)); Supabase Auth itself isn't used. The Cloudflare relay carries the live edits. It checks that someone may join a session by reading `cowork_sessions` with that person's own token, so row-level security decides.
+Samata keeps notes on the device. Supabase (project `thought-desk-europe`, ref `nbzojbfkkpeisitbkwpg`) holds only what friends and live co-editing need: profiles, friendships, presence and session invites. Clerk signs people in, and Supabase trusts the session tokens it issues (Third-Party Auth, see [SETUP.md](SETUP.md)); Supabase Auth itself isn't used. The Cloudflare relay carries the live edits. It checks that someone may join a session by reading `cowork_sessions` with that person's own token, so row-level security decides.
 
 - `migrations/`: the schema, one file per change.
 - `tests/rls.sql`: row-level security tests.

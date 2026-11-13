@@ -1,7 +1,7 @@
 /**
  * Choosing the folder notes are kept in (Settings → Storage): copy them to
  * a folder of your own (OneDrive, a USB drive…), open notes a folder already
- * has, or go back to Thought Desk's own folder. Each restarts the app.
+ * has, or go back to Samata's own folder. Each restarts the app.
  */
 
 import { open } from '@tauri-apps/plugin-dialog';
@@ -65,8 +65,8 @@ export async function chooseDataFolder() {
   }
 }
 
-/** Back to Thought Desk's own folder. `missing`: the chosen one wasn't
- *  there, so the notes open now are in Thought Desk's folder already. */
+/** Back to Samata's own folder. `missing`: the chosen one wasn't
+ *  there, so the notes open now are in Samata's folder already. */
 export async function useDefaultDataFolder(missing = false) {
   const ok = await ui.confirm(missing ? {
     title: t('app.dataFolder.keepDefault.title'),

@@ -1,8 +1,8 @@
-# Thought Desk Contributor License Agreement
+# Samata Contributor License Agreement
 
 Version 1.0, October 2026
 
-Thank you for contributing to Thought Desk. This agreement lets the project
+Thank you for contributing to Samata. This agreement lets the project
 keep using your contribution as it grows, for example to publish it in app
 stores whose terms don't fit the AGPL, or to offer the code under other
 licences, while **you keep the copyright to your work**.
@@ -15,10 +15,10 @@ Contributions to the Project.
 ## 1. Definitions
 
 - **"You"** means the person signing this agreement.
-- **"Maintainer"** means Kusule, the owner of the Thought Desk project, and
+- **"Maintainer"** means the maintainers of the Samata project, and
   anyone the Maintainer passes the project on to.
-- **"Project"** means Thought Desk, at
-  https://github.com/kusule1351-hue/thought-desk, including its code,
+- **"Project"** means Samata, at
+  https://github.com/keeojxexod/samata, including its code,
   documentation and other files.
 - **"Contribution"** means any work You submit to the Project, such as code,
   documentation, designs or translations, through a pull request, a patch, an

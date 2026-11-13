@@ -97,8 +97,11 @@ test('someone who used the app before never sees it', async ({ page }) => {
       // The copy loaded last saves itself a moment after loading: let it, so
       // it can't overwrite what this check sets up.
       await new Promise((r) => setTimeout(r, 400));
-      if (saved) localStorage.setItem('thoughtdesk.prefs.v1', JSON.stringify(saved));
-      else localStorage.removeItem('thoughtdesk.prefs.v1');
+      if (saved) localStorage.setItem('samata.prefs.v1', JSON.stringify(saved));
+      else {
+        localStorage.removeItem('samata.prefs.v1');
+        localStorage.removeItem('thoughtdesk.prefs.v1');
+      }
       // A timestamp query (the one Vite itself uses for reloads) gives a new copy.
       const t = Date.now() - Math.floor(Math.random() * 1e6);
       const { prefs } = await import(`/src/lib/prefs.svelte.ts?t=${t}` as string);

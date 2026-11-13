@@ -3,8 +3,8 @@
 //!
 //!   cargo test --release stress -- --ignored --nocapture
 //!
-//! Set TD_STRESS_DIR to keep the generated workspace (point the app at it
-//! with THOUGHTDESK_DATA_DIR to try the UI against it).
+//! Set SAMATA_STRESS_DIR (or TD_STRESS_DIR) to keep the generated workspace (point the app at it
+//! with SAMATA_DATA_DIR to try the UI against it).
 
 use crate::db::{Db, PagePatch, Table};
 use crate::planner::{AssignmentPatch, EventPatch};
@@ -211,7 +211,10 @@ fn stress() {
     let start = Instant::now();
     let ws = build(dir.clone());
     println!("built workspace in {:.1}s", start.elapsed().as_secs_f64());
-    let db_bytes = std::fs::metadata(dir.join("thoughtdesk.db")).map(|m| m.len()).unwrap_or(0);
+    let db_bytes = std::fs::metadata(dir.join("samata.db"))
+        .or_else(|_| std::fs::metadata(dir.join("thoughtdesk.db")))
+        .map(|m| m.len())
+        .unwrap_or(0);
     println!("{} pages, database {:.1} MB\n", ws.pages.len(), db_bytes as f64 / 1048576.0);
     let db = &ws.db;
     let normal = ws.pages[ws.pages.len() / 2].clone();
@@ -267,7 +270,13 @@ fn stress_upgrade() {
             std::fs::copy(src.join(name), dir.join(name)).unwrap();
         }
     }
-    let size = |d: &PathBuf| std::fs::metadata(d.join("thoughtdesk.db")).map(|m| m.len()).unwrap_or(0) as f64 / 1048576.0;
+    let size = |d: &PathBuf| {
+        std::fs::metadata(d.join("samata.db"))
+            .or_else(|_| std::fs::metadata(d.join("thoughtdesk.db")))
+            .map(|m| m.len())
+            .unwrap_or(0) as f64
+            / 1048576.0
+    };
     println!("before: {:.1} MB", size(&dir));
     time("open + upgrade", 1, || Db::open(&dir).unwrap());
     println!("after: {:.1} MB", size(&dir));
@@ -290,7 +299,13 @@ fn stress_databases() {
     let _ = std::fs::remove_dir_all(&dir);
     let db = Db::open(&dir).unwrap();
     let mut rng = Rng(0x2545_f491_4f6c_dd1d);
-    let size = || std::fs::metadata(dir.join("thoughtdesk.db")).map(|m| m.len()).unwrap_or(0) as f64 / 1048576.0;
+    let size = || {
+        std::fs::metadata(dir.join("samata.db"))
+            .or_else(|_| std::fs::metadata(dir.join("thoughtdesk.db")))
+            .map(|m| m.len())
+            .unwrap_or(0) as f64
+            / 1048576.0
+    };
     let item = |id: &str, name: &str, kind: &str, key: &str, config: Value| SchemaItem {
         id: id.into(),
         name: name.into(),

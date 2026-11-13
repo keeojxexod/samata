@@ -1,14 +1,14 @@
 # Development
 
-Building Thought Desk from source, where your notes are stored, and how the code is laid out. See also [CONTRIBUTING.md](../CONTRIBUTING.md).
+Building Samata from source, where your notes are stored, and how the code is laid out. See also [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Build and test
 
 Requirements: Node 20+, Rust (stable, MSVC toolchain on Windows), WebView2 runtime (preinstalled on Windows 10/11).
 
 ```bash
-git clone https://github.com/kusule1351-hue/thought-desk.git
-cd thought-desk
+git clone https://github.com/keeojxexod/samata.git
+cd samata
 npm install
 npm run app        # desktop app with hot reload (tauri dev)
 npm run dev        # UI only, in a browser, with an in-memory fake backend
@@ -37,11 +37,11 @@ Open http://localhost:1420 in a normal window and in a private window (each has 
 
 ## Data
 
-Everything lives in one SQLite database (`thoughtdesk.db`, WAL mode) plus a `files/` folder for the file library (stored under random names; the database keeps their real names). On Windows that's `%APPDATA%\app.thoughtdesk.desktop\`, and **Settings → Storage** shows the exact path. Back up that folder to back up your notes.
+Everything lives in one SQLite database (`samata.db`, WAL mode) plus a `files/` folder for the file library (stored under random names; the database keeps their real names). On Windows that's `%APPDATA%\app.samata.desktop\`, and **Settings → Storage** shows the exact path. Back up that folder to back up your notes.
 
-**Settings → Storage → Change…** keeps your notes in another folder, such as OneDrive or a USB drive: they're copied there (a consistent copy of the database, taken while the app runs, and the files folder) and the app restarts using it; the old folder keeps its copy. A folder that already has Thought Desk notes is opened instead, never overwritten. *Use Default* copies them back (older notes in the app's folder are put aside in a "Replaced" folder). The choice is remembered in `location.json` in the app's own folder; if the chosen folder isn't there at start-up (a drive not plugged in), the app opens its own folder and says so. Don't open one folder from two computers at once.
+**Settings → Storage → Change…** keeps your notes in another folder, such as OneDrive or a USB drive: they're copied there (a consistent copy of the database, taken while the app runs, and the files folder) and the app restarts using it; the old folder keeps its copy. A folder that already has Samata notes is opened instead, never overwritten. *Use Default* copies them back (older notes in the app's folder are put aside in a "Replaced" folder). The choice is remembered in `location.json` in the app's own folder; if the chosen folder isn't there at start-up (a drive not plugged in), the app opens its own folder and says so. Don't open one folder from two computers at once.
 
-Set `THOUGHTDESK_DATA_DIR` to use a different folder, e.g. a portable copy on a USB drive; it wins over the folder chosen in Settings.
+Set `SAMATA_DATA_DIR` (or legacy `THOUGHTDESK_DATA_DIR`) to use a different folder, e.g. a portable copy on a USB drive; it wins over the folder chosen in Settings.
 
 **Ready for sync.** Databases are stored so that two copies can later be merged without a server deciding who wins. Each install has a device id; every edit to a cell, property, view, automation or row's title, icon, place or deletion carries a hybrid logical clock stamp, and changed records are queued in an outbox. Merging keeps the newest stamp per cell, so two people editing different cells of the same row both keep their edits; deleted properties and views stay as tombstones so a deletion can't be undone by an older copy. Row order uses fractional keys, so moving a row never renumbers the others. The `sync_pending` / `sync_apply` / `sync_sent` commands are the hooks an online service will use (`src-tauri/src/sync.rs`, `databases.rs`). Page bodies and the rest of the workspace aren't stamped yet.
 
@@ -86,7 +86,5 @@ src-tauri/src/
   files.rs               `tdfile://` protocol (byte ranges), stray-file cleanup
   stress.rs              heavy-workspace benchmark (`cargo test --release stress -- --ignored`)
   memory.rs              WebView2 suspend/trim while minimized, idle, or after Settings
-server/                  the relay for live sessions: a Cloudflare Worker that checks who may join and keeps nothing (see server/README.md)
 supabase/                the cloud schema: migrations, row-level security tests, and how to turn sign-in on (SETUP.md)
-site/                    thoughtdesk.org: the website, and the Worker that serves it (see site/README.md)
 ```
