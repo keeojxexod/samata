@@ -23,6 +23,7 @@
   import { changeLook } from '../look-transition';
   import { ui } from '../ui.svelte';
   import { updates } from '../updates.svelte';
+  import { sync } from '../sync.svelte';
   import { MAX_ZOOM, MIN_ZOOM, zoomIn, zoomLabel, zoomOut, zoomReset } from '../zoom.svelte';
   import { formatBytes } from '../time';
   import { LANGUAGES, i18n, t, type MessageKey, type PluralKey } from '../i18n';
@@ -32,6 +33,70 @@
 
   let info = $state<DataInfo | null>(null);
 
+  type SectionId =
+    | 'you'
+    | 'appearance'
+    | 'sidebar'
+    | 'writing'
+    | 'capture'
+    | 'calendar'
+    | 'reminders'
+    | 'storage'
+    | 'sync'
+    | 'keyboard';
+
+  const sections: { id: SectionId; icon: string; label: string }[] = [
+    { id: 'you', icon: 'user', label: t('settings.you.title') },
+    { id: 'appearance', icon: 'palette', label: t('settings.appearance.title') },
+    { id: 'sidebar', icon: 'sidebar-left', label: t('settings.sidebar.title') },
+    { id: 'writing', icon: 'pencil', label: t('settings.writing.title') },
+    { id: 'capture', icon: 'bolt', label: t('settings.capture.title') },
+    { id: 'calendar', icon: 'calendar', label: t('settings.calendar.title') },
+    { id: 'reminders', icon: 'bell', label: t('settings.reminders.title') },
+    { id: 'storage', icon: 'database', label: t('settings.storage.title') },
+    { id: 'sync', icon: 'repeat', label: t('settings.sync.title') },
+    { id: 'keyboard', icon: 'keyboard', label: t('settings.keyboard.title') },
+  ];
+
+  let activeSection = $state<SectionId>('you');
+  let scrollEl = $state<HTMLElement | null>(null);
+  let jumpingUntil = 0;
+
+  function sectionOffsetTop(id: SectionId): number | null {
+    if (!scrollEl) return null;
+    const el = document.getElementById(`settings-${id}`);
+    if (!el) return null;
+    return el.getBoundingClientRect().top - scrollEl.getBoundingClientRect().top + scrollEl.scrollTop;
+  }
+
+  function jumpTo(id: SectionId, behavior: ScrollBehavior = 'smooth') {
+    activeSection = id;
+    jumpingUntil = behavior === 'smooth' ? Date.now() + 450 : 0;
+    const top = sectionOffsetTop(id);
+    if (top !== null && scrollEl) {
+      scrollEl.scrollTo({ top: Math.max(0, top - 16), behavior });
+    }
+  }
+
+  function onSettingsScroll() {
+    if (!scrollEl || Date.now() < jumpingUntil) return;
+    const { scrollTop, clientHeight, scrollHeight } = scrollEl;
+    if (scrollTop + clientHeight >= scrollHeight - 20) {
+      activeSection = sections[sections.length - 1].id;
+      return;
+    }
+    const containerTop = scrollEl.getBoundingClientRect().top;
+    let current: SectionId = sections[0].id;
+    for (const sec of sections) {
+      const el = document.getElementById(`settings-${sec.id}`);
+      if (!el) continue;
+      if (el.getBoundingClientRect().top - containerTop <= 72) {
+        current = sec.id;
+      }
+    }
+    activeSection = current;
+  }
+
   /** A new language takes a restart of the window: App saves everything, then reloads. */
   function chooseLanguage(next: string) {
     if (next === i18n.choice || !i18n.choose(next)) return;
@@ -39,10 +104,14 @@
   }
 
   onMount(() => {
+    void sync.refreshStatus();
     api.dataInfo().then((d) => (info = d), ui.error);
     if (ui.settingsSection) {
-      document.getElementById(`settings-${ui.settingsSection}`)?.scrollIntoView({ block: 'start' });
+      const target = sections.find((s) => s.id === ui.settingsSection)?.id;
       ui.settingsSection = null;
+      if (target) {
+        requestAnimationFrame(() => jumpTo(target, 'auto'));
+      }
     }
     // Settings is the most expensive screen to draw. Chromium keeps those
     // graphics around for minutes; let it go as soon as Settings closes.
@@ -86,13 +155,10 @@
   /** Each sidebar item's switch, by its key (sidebar-items.ts): a new item needs its sentence here. */
   const SHOW_IN_SIDEBAR = {
     home: 'settings.sidebar.show.home',
-    assignments: 'settings.sidebar.show.assignments',
     calendar: 'settings.sidebar.show.calendar',
     files: 'settings.sidebar.show.files',
-    cards: 'settings.sidebar.show.cards',
-    friends: 'settings.sidebar.show.friends',
+    entries: 'settings.sidebar.show.entries',
     favorites: 'settings.sidebar.show.favorites',
-    courses: 'settings.sidebar.show.courses',
     databases: 'settings.sidebar.show.databases',
     tags: 'settings.sidebar.show.tags',
   } as const satisfies Record<SidebarItem, MessageKey>;
@@ -138,12 +204,6 @@
     { label: t('settings.appearance.themeIdeas.mint'), hue: 175, tint: 0.5 },
   ];
 
-  /** The account sheet replaces Settings (Escape then closes just that). */
-  function openAccount() {
-    ui.settingsOpen = false;
-    ui.accountSheet = true;
-  }
-
   async function copyPath() {
     if (!info) return;
     try {
@@ -154,31 +214,11 @@
     }
   }
 
-  const addCourse = () => planner.promptCourse();
-
-  async function renameCourse(id: string, name: string) {
-    const res = await ui.prompt({ title: t('settings.courses.renameTitle'), value: name, confirmLabel: t('common.actions.rename'), icon: 'book' });
-    if (res) void planner.updateCourse(id, { name: res.value });
-  }
-
-  function colorMenu(e: MouseEvent, id: string, current: string) {
-    ui.openMenuAt(
-      e.currentTarget as Element,
-      PALETTE.map((p) => ({
-        label: p.label,
-        dot: colorVar(p.key),
-        checked: current === p.key,
-        action: () => void planner.updateCourse(id, { color: p.key }),
-      })),
-    );
-  }
-
   /** How many of each there are: a big number with its word under it (the message's <num> and <noun>). */
   const stats = $derived<{ n: number; key: PluralKey }[]>(
     info
       ? [
           { n: info.pageCount, key: 'settings.storage.pages' },
-          { n: info.assignmentCount, key: 'settings.storage.assignments' },
           { n: info.eventCount, key: 'settings.storage.events' },
           { n: info.fileCount, key: 'settings.storage.files' },
         ]
@@ -194,58 +234,49 @@
   });
 </script>
 
-<Modal onclose={() => (ui.settingsOpen = false)} label={t('common.views.settings')}>
+<Modal onclose={() => (ui.settingsOpen = false)} width={840} label={t('common.views.settings')}>
   <header class="modal-head">
     <h2>{t('common.views.settings')}</h2>
     <button class="icon-btn" onclick={() => (ui.settingsOpen = false)} aria-label={t('common.actions.close')}><Icon name="x" /></button>
   </header>
 
-  <div class="modal-body fade">
-    <h3 class="group-title">{t('settings.you.title')}</h3>
-    <div class="group">
-      <div class="group-row">
-        <div class="row-label">
-          {t('settings.you.name')}
-          <small>{t('settings.you.nameHint')}</small>
-        </div>
-        <input
-          class="field name-field"
-          value={prefs.name}
-          placeholder={t('settings.you.yourName')}
-          maxlength="40"
-          spellcheck="false"
-          aria-label={t('settings.you.yourName')}
-          onchange={(e) => (prefs.name = e.currentTarget.value.trim())}
-          onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-        />
-      </div>
-    </div>
+  <div class="settings-shell">
+    <nav class="settings-nav" aria-label={t('common.views.settings')}>
+      {#each sections as sec (sec.id)}
+        <button
+          type="button"
+          class="settings-nav-item"
+          class:active={activeSection === sec.id}
+          onclick={() => jumpTo(sec.id)}
+        >
+          <Icon name={sec.icon} size={15} stroke={1.8} />
+          <span>{sec.label}</span>
+        </button>
+      {/each}
+    </nav>
 
-    <h3 class="group-title">{t('settings.account.title')}</h3>
-    <div class="group">
-      {#if account.user}
-        <div class="group-row">
-          <div class="account-row">
-            <Avatar name={account.name} url={account.profile?.avatarUrl} seed={account.user.id} size={32} />
-            <div class="row-label">
-              {account.name}
-              <small>{accountLine}</small>
-            </div>
-          </div>
-          <button class="btn small raised" onclick={openAccount}>{t('settings.account.editProfile')}</button>
-        </div>
-      {:else}
+    <div class="modal-body settings-scroll fade" bind:this={scrollEl} onscroll={onSettingsScroll}>
+      <h3 class="group-title with-icon" id="settings-you"><Icon name="user" size={15} /> {t('settings.you.title')}</h3>
+      <div class="group">
         <div class="group-row">
           <div class="row-label">
-            {t('settings.account.signedOut')}
-            <small>{t('settings.account.signedOutHint')}</small>
+            {t('settings.you.name')}
+            <small>{t('settings.you.nameHint')}</small>
           </div>
-          <button class="btn small raised" disabled={!account.ready} onclick={openAccount}>{t('settings.account.signIn')}</button>
+          <input
+            class="field name-field"
+            value={prefs.name}
+            placeholder={t('settings.you.yourName')}
+            maxlength="40"
+            spellcheck="false"
+            aria-label={t('settings.you.yourName')}
+            onchange={(e) => (prefs.name = e.currentTarget.value.trim())}
+            onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          />
         </div>
-      {/if}
-    </div>
+      </div>
 
-    <h3 class="group-title">{t('settings.appearance.title')}</h3>
+      <h3 class="group-title with-icon" id="settings-appearance"><Icon name="palette" size={15} /> {t('settings.appearance.title')}</h3>
     <div class="group">
       <div class="group-row">
         <div class="row-label">{t('settings.appearance.theme')}</div>
@@ -420,7 +451,7 @@
       {/if}
     </div>
 
-    <h3 class="group-title">{t('settings.sidebar.title')}</h3>
+    <h3 class="group-title with-icon" id="settings-sidebar"><Icon name="sidebar-left" size={15} /> {t('settings.sidebar.title')}</h3>
     <div class="group">
       {#each SIDEBAR_ITEMS as item (item.key)}
         <div class="group-row">
@@ -431,7 +462,7 @@
     </div>
     <p class="group-note">{t('settings.sidebar.note')}</p>
 
-    <h3 class="group-title">{t('settings.writing.title')}</h3>
+    <h3 class="group-title with-icon" id="settings-writing"><Icon name="pencil" size={15} /> {t('settings.writing.title')}</h3>
     <div class="group">
       <div class="group-row">
         <div class="row-label">
@@ -442,7 +473,7 @@
       </div>
     </div>
 
-    <h3 class="group-title">{t('settings.capture.title')}</h3>
+    <h3 class="group-title with-icon" id="settings-capture"><Icon name="bolt" size={15} /> {t('settings.capture.title')}</h3>
     <div class="group">
       <div class="group-row">
         <div class="row-label">
@@ -457,7 +488,7 @@
       </div>
     </div>
 
-    <h3 class="group-title">{t('settings.calendar.title')}</h3>
+    <h3 class="group-title with-icon" id="settings-calendar"><Icon name="calendar" size={15} /> {t('settings.calendar.title')}</h3>
     <div class="group">
       <div class="group-row">
         <div class="row-label">{t('settings.calendar.weekStart')}</div>
@@ -472,15 +503,8 @@
       </div>
     </div>
 
-    <h3 class="group-title">{t('settings.reminders.title')}</h3>
+    <h3 class="group-title with-icon" id="settings-reminders"><Icon name="bell" size={15} /> {t('settings.reminders.title')}</h3>
     <div class="group">
-      <div class="group-row">
-        <div class="row-label">
-          {t('settings.reminders.assignments')}
-          <small>{t('settings.reminders.assignmentsHint')}</small>
-        </div>
-        <Segmented options={remindAssignments} value={prefs.remindAssignments} onchange={(v) => (prefs.remindAssignments = v)} label={t('settings.reminders.assignmentReminders')} />
-      </div>
       <div class="group-row">
         <div class="row-label">
           {t('settings.reminders.events')}
@@ -490,32 +514,7 @@
       </div>
     </div>
 
-    <h3 class="group-title">
-      <span>{t('settings.courses.title')}</span>
-      <button class="btn small raised" onclick={addCourse}><Icon name="plus" size={13} stroke={2.2} /> {t('settings.courses.add')}</button>
-    </h3>
-    <div class="group">
-      {#each planner.courses as c (c.id)}
-        {@const used = planner.live.filter((a) => a.courseId === c.id).length}
-        <div class="group-row compact course">
-          <button class="course-color" onclick={(e) => colorMenu(e, c.id, c.color)} data-tip={t('settings.courses.changeColor')} aria-label={t('settings.courses.changeColor')}>
-            <span class="dot" style:--dot={colorVar(c.color)}></span>
-          </button>
-          <div class="row-label course-name">
-            {c.name || t('common.untitled')}
-            <small>{t('settings.courses.assignmentCount', { count: used })}</small>
-          </div>
-          <div class="course-actions">
-            <button class="icon-btn" onclick={() => renameCourse(c.id, c.name)} data-tip={t('common.actions.rename')} aria-label={t('common.actions.rename')}><Icon name="pencil" size={15} /></button>
-            <button class="icon-btn" onclick={() => planner.deleteCourse(c.id)} data-tip={t('common.actions.delete')} aria-label={t('common.actions.delete')}><Icon name="trash" size={15} /></button>
-          </div>
-        </div>
-      {:else}
-        <div class="group-row"><div class="row-label"><small>{t('settings.courses.empty')}</small></div></div>
-      {/each}
-    </div>
-
-    <h3 class="group-title">{t('settings.storage.title')}</h3>
+    <h3 class="group-title with-icon" id="settings-storage"><Icon name="database" size={15} /> {t('settings.storage.title')}</h3>
     <div class="group">
       {#if info}
         <div class="group-row stats">
@@ -571,6 +570,45 @@
     </div>
     <p class="group-note">{t('settings.storage.note')}</p>
 
+    <h3 class="group-title with-icon" id="settings-sync"><Icon name="repeat" size={15} /> {t('settings.sync.title')}</h3>
+    <div class="group">
+      <div class="group-row">
+        <div class="row-label path-label">
+          {t('settings.sync.folder')}
+          <small class="path" data-tip={sync.status?.folder ?? ''}>{sync.status?.folder ?? t('settings.sync.notSet')}</small>
+        </div>
+        <button class="btn small raised" disabled={sync.syncing} onclick={() => void sync.chooseFolder()}>{t('settings.sync.choose')}</button>
+        {#if sync.status?.folder}
+          <button class="btn small raised" disabled={sync.syncing} onclick={() => void sync.disconnect()}>{t('settings.sync.disconnect')}</button>
+        {/if}
+      </div>
+      {#if sync.status?.folder}
+        <div class="group-row">
+          <div class="row-label">
+            {t('settings.sync.status')}
+            <small>
+              {sync.status.lastSync
+                ? t('settings.sync.lastSync', {
+                    time: fmt.dateTime(sync.status.lastSync, { hour: 'numeric', minute: 'numeric', second: 'numeric' }),
+                  })
+                : t('settings.sync.never')}
+              · {t('settings.sync.pending', { count: sync.status.pending })}
+              {#if sync.lastResult}
+                · {t('settings.sync.transferred', sync.lastResult)}
+              {/if}
+            </small>
+            {#if sync.lastError}
+              <small style="color: var(--danger)">{sync.lastError}</small>
+            {/if}
+          </div>
+          <button class="btn small raised" disabled={sync.syncing} onclick={() => void sync.syncNow(false, true)}>
+            {sync.syncing ? t('settings.sync.syncing') : t('settings.sync.syncNow')}
+          </button>
+        </div>
+      {/if}
+    </div>
+    <p class="group-note">{t('settings.sync.note')}</p>
+
     <ShortcutsEditor />
 
     <p class="about">
@@ -592,10 +630,85 @@
         }}>{t('settings.about.showWelcome')}</button
       >
     </p>
+    </div>
   </div>
 </Modal>
 
 <style>
+  .settings-shell {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .settings-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 204px;
+    flex: none;
+    overflow-y: auto;
+    padding: 12px 10px 18px 14px;
+    box-shadow: inset -1px 0 0 var(--hairline);
+  }
+  .settings-nav-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 7px 10px;
+    border-radius: var(--r-sm);
+    color: var(--text-2);
+    font-size: var(--fs-ui);
+    font-weight: var(--fw-500);
+    text-align: left;
+    transition:
+      background-color var(--dur-fast) var(--ease),
+      color var(--dur-fast) var(--ease),
+      box-shadow var(--dur-fast) var(--ease);
+  }
+  .settings-nav-item:hover {
+    color: var(--text);
+    background: var(--fill);
+  }
+  .settings-nav-item.active {
+    color: var(--text);
+    background: var(--fill-2);
+    font-weight: var(--fw-600);
+    box-shadow: 0 0 0 1.5px var(--text);
+  }
+  .settings-nav-item span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .settings-scroll {
+    flex: 1;
+    min-width: 0;
+    overflow-y: auto;
+  }
+  .group-title.with-icon {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  @media (max-width: 660px) {
+    .settings-shell {
+      flex-direction: column;
+    }
+    .settings-nav {
+      flex-direction: row;
+      width: auto;
+      overflow-x: auto;
+      overflow-y: hidden;
+      padding: 8px 12px;
+      box-shadow: inset 0 -1px 0 var(--hairline);
+    }
+    .settings-nav-item {
+      width: auto;
+      flex: none;
+    }
+  }
   /* Colour themes: a tiny window drawn in each theme's colours. */
   .palettes {
     display: grid;

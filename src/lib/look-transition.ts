@@ -23,29 +23,6 @@ const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matc
  * keyboard shortcuts); anything else cross-fades.
  */
 export function changeLook(change: () => void, from?: { x: number; y: number } | 'keyboard') {
-  const doc = document as WithTransitions;
-  if (reduced() || !doc.startViewTransition) return change();
-  const before = prefs.resolvedTheme;
-  const root = document.documentElement;
-  let flipped = false;
-  root.dataset.lookChange = 'fade';
-  const t = doc.startViewTransition(() => {
-    change();
-    // Theme and font are applied by effects; they must land before the new snapshot.
-    flushSync();
-    flipped = prefs.resolvedTheme !== before;
-    if (flipped) root.dataset.lookChange = 'reveal';
-  });
-  t.ready
-    .then(() => {
-      if (!flipped) return;
-      const at = from === 'keyboard' || (!from && !last) ? { x: innerWidth / 2, y: 0 } : (from ?? last)!;
-      const r = Math.hypot(Math.max(at.x, innerWidth - at.x), Math.max(at.y, innerHeight - at.y));
-      root.animate(
-        { clipPath: [`circle(0px at ${at.x}px ${at.y}px)`, `circle(${r}px at ${at.x}px ${at.y}px)`] },
-        { duration: 620, easing: 'cubic-bezier(0.22, 0.8, 0.24, 1)', pseudoElement: '::view-transition-new(root)' },
-      );
-    })
-    .catch(() => {});
-  void t.finished.finally(() => delete root.dataset.lookChange);
+  // Direct instant theme change avoids WebView2 top-left window surface redraw flicker
+  change();
 }

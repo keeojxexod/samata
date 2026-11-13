@@ -107,10 +107,25 @@
       if (!editor.state.selection.empty) void startLink();
     };
     window.addEventListener('td:edit-link', onEditLink);
+
+    const onScroll = (e: Event) => {
+      if (el && !el.contains(e.target as Node)) {
+        if (mode === 'link') {
+          mode = 'format';
+        }
+        el.style.visibility = 'hidden';
+        if (!editor.isDestroyed && !editor.state.selection.empty) {
+          editor.commands.setTextSelection(editor.state.selection.from);
+        }
+      }
+    };
+    window.addEventListener('scroll', onScroll, { capture: true, passive: true });
+
     return () => {
       alive = false;
       editor.off('transaction', bump);
       window.removeEventListener('td:edit-link', onEditLink);
+      window.removeEventListener('scroll', onScroll, true);
       if (!editor.isDestroyed) editor.unregisterPlugin(key);
     };
   });
@@ -175,7 +190,6 @@
     <button class="fmt" class:on={active.underline} onmousedown={keep} onclick={() => editor.chain().focus().toggleUnderline().run()} data-tip={t('editor.bubble.underline')} data-tip-key={comboLabel('Mod+KeyU')}><Icon name="underline" stroke={2.1} /></button>
     <button class="fmt" class:on={active.strike} onmousedown={keep} onclick={() => editor.chain().focus().toggleStrike().run()} data-tip={t('editor.bubble.strikethrough')} data-tip-key={comboLabel('Mod+Shift+KeyS')}><Icon name="strike" stroke={2.1} /></button>
     <button class="fmt" class:on={active.code} onmousedown={keep} onclick={() => editor.chain().focus().toggleCode().run()} data-tip={t('editor.bubble.inlineCode')} data-tip-key={comboLabel('Mod+KeyE')}><Icon name="code" stroke={2.1} /></button>
-    <button class="fmt" onmousedown={keep} onclick={() => editor.chain().focus().insertInlineMath().run()} data-tip={t('editor.bubble.math')} data-tip-key={comboLabel('Mod+Shift+KeyE')}><Icon name="function" stroke={2.1} /></button>
     <button class="fmt" class:on={active.highlight} onmousedown={keep} onclick={() => editor.chain().focus().toggleHighlight().run()} data-tip={t('editor.bubble.highlight')} data-tip-key={comboLabel('Mod+Shift+KeyH')}><Icon name="highlight" stroke={2} /></button>
     <button class="fmt" onmousedown={keep} onclick={() => (mode = 'color')} data-tip={t('editor.bubble.color')} aria-label={t('editor.bubble.color')}>
       <span class="glyph swatch-ink" class:text={!!active.textColor} class:tint={!!active.highlightColor && active.highlightColor !== 'default'} data-ink={active.textColor ?? active.highlightColor}>{SAMPLE}</span>

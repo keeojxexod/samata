@@ -1,0 +1,650 @@
+{
+  "typeGroups": {
+    "basic": "Основные",
+    "app": "Samata",
+    "advanced": "Продвинутые",
+    "automatic": "Автоматические"
+  },
+  "types": {
+    "title": "Имя",
+    "text": "Текст",
+    "number": "Число",
+    "select": "Выбор",
+    "multiSelect": "Множественный выбор",
+    "status": "Статус",
+    "date": "Дата",
+    "checkbox": "Флажок",
+    "url": "Ссылка",
+    "email": "Email",
+    "phone": "Телефон",
+    "files": "Файлы",
+    "relation": "Связь",
+    "rollup": "Сводка",
+    "formula": "Формула",
+    "button": "Кнопка",
+    "id": "ID",
+    "created": "Время создания",
+    "edited": "Время изменения",
+    "favorite": "Избранное",
+    "database": "База данных",
+    "pageType": "Тип",
+    "links": "Ссылки",
+    "backlinks": "Обратные ссылки"
+  },
+  "filter": {
+    "backlinksToCurrent": "Обратные ссылки на текущую страницу",
+    "backlinksToCurrentDesc": "Содержит ссылки на текущую страницу",
+    "addBacklinksToCurrent": "Обратные ссылки на текущую страницу"
+  },
+  "typeHints": {
+    "title": "Название записи",
+    "text": "Заметки, описания, любой текст",
+    "number": "Количество, цены, баллы",
+    "select": "Один вариант из списка",
+    "multiSelect": "Несколько вариантов",
+    "status": "К выполнению, в работе, готово",
+    "date": "День, при желании со временем",
+    "checkbox": "Да или нет",
+    "url": "Веб-адрес",
+    "email": "Адрес эл. почты",
+    "phone": "Номер телефона",
+    "course": "Один из предметов или курсов",
+    "tags": "Теги, общие со страницами",
+    "files": "Файлы из библиотеки",
+    "relation": "Ссылки на записи базы данных",
+    "rollup": "Итоги по связанным записям",
+    "formula": "Вычисляется по другим свойствам",
+    "button": "Действие в один клик",
+    "id": "Номер каждой записи (TASK-12)",
+    "created": "Когда запись была добавлена",
+    "edited": "Когда запись была изменена"
+  },
+  "statusOptions": {
+    "todo": "Не начато",
+    "doing": "В процессе",
+    "done": "Готово"
+  },
+  "statusGroups": {
+    "todo": "К выполнению",
+    "doing": "В процессе",
+    "done": "Завершено"
+  },
+  "numberFormats": {
+    "number": "Число",
+    "comma": "С разделителями тысяч",
+    "percent": "Проценты",
+    "dollar": "Доллар",
+    "euro": "Евро",
+    "pound": "Фунт",
+    "yen": "Иена",
+    "rupee": "Рупия"
+  },
+  "rollup": {
+    "show": "Показать значения",
+    "count": "Количество строк",
+    "countValues": "Количество значений",
+    "sum": "Сумма",
+    "average": "Среднее",
+    "min": "Минимум",
+    "max": "Максимум",
+    "percentChecked": "Процент отмеченных",
+    "percentDone": "Процент завершённых (статус)",
+    "earliest": "Самая ранняя дата",
+    "latest": "Самая поздняя дата"
+  },
+  "calc": {
+    "none": "Нет",
+    "count": "Посчитать все",
+    "countValues": "Посчитать значения",
+    "countEmpty": "Посчитать пустые",
+    "countUnique": "Посчитать уникальные",
+    "percentFilled": "Процент заполненных",
+    "percentEmpty": "Процент пустых",
+    "sum": "Сумма",
+    "average": "Среднее",
+    "median": "Медиана",
+    "min": "Минимум",
+    "max": "Максимум",
+    "range": "Диапазон",
+    "checked": "Отмечено",
+    "unchecked": "Не отмечено",
+    "percentChecked": "Процент отмеченных",
+    "earliest": "Самая ранняя",
+    "latest": "Самая поздняя"
+  },
+  "calcShort": {
+    "count": "Кол-во",
+    "countValues": "Значений",
+    "countEmpty": "Пустых",
+    "countUnique": "Уникальных",
+    "percentFilled": "Заполнено",
+    "percentEmpty": "Пусто",
+    "sum": "Сумма",
+    "average": "Среднее",
+    "median": "Медиана",
+    "min": "Мин.",
+    "max": "Макс.",
+    "range": "Диапазон",
+    "checked": "Отмечено",
+    "unchecked": "Не отмечено",
+    "percentChecked": "Готово",
+    "earliest": "С",
+    "latest": "По"
+  },
+  "dateRange": "{start} → {end}",
+  "ops": {
+    "isEmpty": "пусто",
+    "isNotEmpty": "не пусто",
+    "text": {
+      "contains": "содержит",
+      "notContains": "не содержит",
+      "is": "равно",
+      "isNot": "не равно",
+      "startsWith": "начинается с",
+      "endsWith": "заканчивается на"
+    },
+    "option": {
+      "is": "равно",
+      "isNot": "не равно"
+    },
+    "options": {
+      "hasAny": "содержит любой из",
+      "hasAll": "содержит все",
+      "hasNone": "не содержит ни один из"
+    },
+    "list": {
+      "hasAny": "включает",
+      "hasNone": "не включает"
+    },
+    "date": {
+      "is": "равно",
+      "before": "до",
+      "after": "после",
+      "onOrBefore": "не позже",
+      "onOrAfter": "не раньше",
+      "pastDays": "за последние",
+      "nextDays": "в течение следующих",
+      "thisWeek": "на этой неделе",
+      "thisMonth": "в этом месяце"
+    },
+    "checkbox": {
+      "checked": "отмечено",
+      "unchecked": "не отмечено"
+    }
+  },
+  "relativeDays": {
+    "oneWeekAgo": "Неделю назад",
+    "oneWeekFromNow": "Через неделю"
+  },
+  "rule": {
+    "isEmpty": "{name}: пусто",
+    "isNotEmpty": "{name}: не пусто",
+    "text": {
+      "contains": "{name} содержит {value}",
+      "notContains": "{name} не содержит {value}",
+      "is": "{name} равно {value}",
+      "isNot": "{name} не равно {value}",
+      "startsWith": "{name} начинается с {value}",
+      "endsWith": "{name} заканчивается на {value}"
+    },
+    "number": {
+      "eq": "{name} = {value}",
+      "neq": "{name} ≠ {value}",
+      "gt": "{name} > {value}",
+      "lt": "{name} < {value}",
+      "gte": "{name} ≥ {value}",
+      "lte": "{name} ≤ {value}"
+    },
+    "option": {
+      "is": "{name} равно {values}",
+      "isNot": "{name} не равно {values}"
+    },
+    "options": {
+      "hasAny": "{name} содержит любой из {values}",
+      "hasAll": "{name} содержит все {values}",
+      "hasNone": "{name} не содержит ни один из {values}"
+    },
+    "list": {
+      "hasAny": "{name} включает {values}",
+      "hasNone": "{name} не включает {values}"
+    },
+    "date": {
+      "is": {
+        "date": "{name}: {date}",
+        "today": "{name}: сегодня",
+        "tomorrow": "{name}: завтра",
+        "yesterday": "{name}: вчера",
+        "oneWeekAgo": "{name}: неделю назад",
+        "oneWeekFromNow": "{name}: через неделю"
+      },
+      "before": {
+        "date": "{name} до {date}",
+        "today": "{name} до сегодня",
+        "tomorrow": "{name} до завтра",
+        "yesterday": "{name} до вчера",
+        "oneWeekAgo": "{name} раньше чем неделю назад",
+        "oneWeekFromNow": "{name} раньше чем через неделю"
+      },
+      "after": {
+        "date": "{name} после {date}",
+        "today": "{name} после сегодня",
+        "tomorrow": "{name} после завтра",
+        "yesterday": "{name} после вчера",
+        "oneWeekAgo": "{name} позже чем неделю назад",
+        "oneWeekFromNow": "{name} позже чем через неделю"
+      },
+      "onOrBefore": {
+        "date": "{name} не позже {date}",
+        "today": "{name} сегодня или раньше",
+        "tomorrow": "{name} завтра или раньше",
+        "yesterday": "{name} вчера или раньше",
+        "oneWeekAgo": "{name} не позже чем неделю назад",
+        "oneWeekFromNow": "{name} не позже чем через неделю"
+      },
+      "onOrAfter": {
+        "date": "{name} не раньше {date}",
+        "today": "{name} сегодня или позже",
+        "tomorrow": "{name} завтра или позже",
+        "yesterday": "{name} вчера или позже",
+        "oneWeekAgo": "{name} не раньше чем неделю назад",
+        "oneWeekFromNow": "{name} не раньше чем через неделю"
+      },
+      "pastDays": {
+        "one": "{name} за последний {count} день",
+        "few": "{name} за последние {count} дня",
+        "many": "{name} за последние {count} дней",
+        "other": "{name} за последние {count} дней"
+      },
+      "nextDays": {
+        "one": "{name} в течение следующего {count} дня",
+        "few": "{name} в течение следующих {count} дней",
+        "many": "{name} в течение следующих {count} дней",
+        "other": "{name} в течение следующих {count} дней"
+      },
+      "thisWeek": "{name} на этой неделе",
+      "thisMonth": "{name} в этом месяце"
+    },
+    "checkbox": {
+      "checked": "{name}: отмечено",
+      "unchecked": "{name}: не отмечено"
+    }
+  },
+  "group": {
+    "empty": "Без значения ({name})",
+    "emptyUnnamed": "Без значения",
+    "unchecked": "Не отмечено",
+    "checked": "Отмечено"
+  },
+  "calcDays": {
+    "one": "{count} день",
+    "few": "{count} дня",
+    "many": "{count} дней",
+    "other": "{count} дней"
+  },
+  "deletedOption": "Удалённый вариант",
+  "deletedCourse": "Удалённый курс",
+  "viewNames": {
+    "table": "Таблица",
+    "board": "Доска",
+    "gallery": "Галерея",
+    "list": "Список",
+    "calendar": "Календарь",
+    "chart": "Диаграмма",
+    "timeline": "Таймлайн",
+    "form": "Форма"
+  },
+  "names": {
+    "numbered": "{name} {number}",
+    "copy": "Копия {name}",
+    "column": "Колонка {number}",
+    "parentItem": "Родительский элемент",
+    "subItems": "Подзадачи",
+    "related": "Связанные",
+    "dates": "Даты"
+  },
+  "history": {
+    "editUndone": "Правка отменена",
+    "editRedone": "Правка возвращена",
+    "cellUndone": "Отменено «{name}»",
+    "cellRedone": "Возвращено «{name}»",
+    "buttonUndone": "Действие кнопки «{name}» отменено",
+    "buttonRedone": "Действие кнопки «{name}» возвращено",
+    "newRowUndone": "Создание строки отменено",
+    "newRowRedone": "Создание строки возвращено",
+    "newRowsUndone": {
+      "=1": "Создание строки отменено",
+      "one": "Создание {count} строки отменено",
+      "few": "Создание {count} строк отменено",
+      "many": "Создание {count} строк отменено",
+      "other": "Создание {count} строк отменено"
+    },
+    "newRowsRedone": {
+      "=1": "Создание строки возвращено",
+      "one": "Создание {count} строки возвращено",
+      "few": "Создание {count} строк возвращено",
+      "many": "Создание {count} строк возвращено",
+      "other": "Создание {count} строк возвращено"
+    },
+    "deleteRowUndone": "Удаление «{title}» отменено",
+    "deleteRowRedone": "Удаление «{title}» возвращено",
+    "deleteRowsUndone": {
+      "one": "Удаление {count} строки отменено",
+      "few": "Удаление {count} строк отменено",
+      "many": "Удаление {count} строк отменено",
+      "other": "Удаление {count} строк отменено"
+    },
+    "deleteRowsRedone": {
+      "one": "Удаление {count} строки возвращено",
+      "few": "Удаление {count} строк возвращено",
+      "many": "Удаление {count} строк возвращено",
+      "other": "Удаление {count} строк возвращено"
+    },
+    "moveRowUndone": "Перемещение строки отменено",
+    "moveRowRedone": "Перемещение строки возвращено",
+    "propertyUndone": "Изменения «{name}» отменены",
+    "propertyRedone": "Изменения «{name}» возвращены",
+    "addPropertyUndone": "Добавление «{name}» отменено",
+    "addPropertyRedone": "Добавление «{name}» возвращено",
+    "deletePropertyUndone": "Удаление «{name}» отменено",
+    "deletePropertyRedone": "Удаление «{name}» возвращено",
+    "changeType": {
+      "text": {
+        "undone": "Отменено изменение типа «{name}» на «Текст»",
+        "redone": "Возвращено изменение типа «{name}» на «Текст»"
+      },
+      "number": {
+        "undone": "Отменено изменение типа «{name}» на «Число»",
+        "redone": "Возвращено изменение типа «{name}» на «Число»"
+      },
+      "select": {
+        "undone": "Отменено изменение типа «{name}» на «Выбор»",
+        "redone": "Возвращено изменение типа «{name}» на «Выбор»"
+      },
+      "multiSelect": {
+        "undone": "Отменено изменение типа «{name}» на «Множественный выбор»",
+        "redone": "Возвращено изменение типа «{name}» на «Множественный выбор»"
+      },
+      "status": {
+        "undone": "Отменено изменение типа «{name}» на «Статус»",
+        "redone": "Возвращено изменение типа «{name}» на «Статус»"
+      },
+      "date": {
+        "undone": "Отменено изменение типа «{name}» на «Дата»",
+        "redone": "Возвращено изменение типа «{name}» на «Дата»"
+      },
+      "checkbox": {
+        "undone": "Отменено изменение типа «{name}» на «Флажок»",
+        "redone": "Возвращено изменение типа «{name}» на «Флажок»"
+      },
+      "url": {
+        "undone": "Отменено изменение типа «{name}» на «Ссылка»",
+        "redone": "Возвращено изменение типа «{name}» на «Ссылка»"
+      },
+      "email": {
+        "undone": "Отменено изменение типа «{name}» на «Email»",
+        "redone": "Возвращено изменение типа «{name}» на «Email»"
+      },
+      "phone": {
+        "undone": "Отменено изменение типа «{name}» на «Телефон»",
+        "redone": "Возвращено изменение типа «{name}» на «Телефон»"
+      },
+      "course": {
+        "undone": "Отменено изменение типа «{name}» на «Курс»",
+        "redone": "Возвращено изменение типа «{name}» на «Курс»"
+      },
+      "tags": {
+        "undone": "Отменено изменение типа «{name}» на «Теги»",
+        "redone": "Возвращено изменение типа «{name}» на «Теги»"
+      },
+      "files": {
+        "undone": "Отменено изменение типа «{name}» на «Файлы»",
+        "redone": "Возвращено изменение типа «{name}» на «Файлы»"
+      },
+      "relation": {
+        "undone": "Отменено изменение типа «{name}» на «Связь»",
+        "redone": "Возвращено изменение типа «{name}» на «Связь»"
+      },
+      "rollup": {
+        "undone": "Отменено изменение типа «{name}» на «Сводка»",
+        "redone": "Возвращено изменение типа «{name}» на «Сводка»"
+      },
+      "formula": {
+        "undone": "Отменено изменение типа «{name}» на «Формула»",
+        "redone": "Возвращено изменение типа «{name}» на «Формула»"
+      },
+      "button": {
+        "undone": "Отменено изменение типа «{name}» на «Кнопка»",
+        "redone": "Возвращено изменение типа «{name}» на «Кнопка»"
+      },
+      "id": {
+        "undone": "Отменено изменение типа «{name}» на «ID»",
+        "redone": "Возвращено изменение типа «{name}» на «ID»"
+      },
+      "created": {
+        "undone": "Отменено изменение типа «{name}» на «Время создания»",
+        "redone": "Возвращено изменение типа «{name}» на «Время создания»"
+      },
+      "edited": {
+        "undone": "Отменено изменение типа «{name}» на «Время изменения»",
+        "redone": "Возвращено изменение типа «{name}» на «Время изменения»"
+      }
+    }
+  },
+  "formula": {
+    "loop": "Эти формулы зациклены и ссылаются друг на друга",
+    "propertyProblem": "Ошибка в свойстве {property}: {message}"
+  },
+  "savedAsTemplate": "«{title}» сохранён как шаблон",
+  "addedRowTo": "Строка добавлена в базу «{database}»",
+  "buttonHasNoActions": "Эта кнопка пока ничего не делает: добавьте действия в её настройках",
+  "deletedRow": "Запись «{title}» удалена",
+  "deletedRows": {
+    "one": "Удалена {count} запись",
+    "few": "Удалено {count} записи",
+    "many": "Удалено {count} записей",
+    "other": "Удалено {count} записей"
+  },
+  "deletedProperty": "Свойство «{name}» удалено",
+  "turnOffSubItems": {
+    "title": "Отключить подзадачи?",
+    "message": "Свойства «{parent}» и «{children}» будут удалены, и вложенность пропадёт. Действие можно отменить.",
+    "confirm": "Отключить"
+  },
+  "import": {
+    "noRows": "В этом файле нет строк для импорта",
+    "imported": {
+      "one": "Импортирована {count} строка в «{name}»",
+      "few": "Импортировано {count} строки в «{name}»",
+      "many": "Импортировано {count} строк в «{name}»",
+      "other": "Импортировано {count} строк в «{name}»"
+    },
+    "added": {
+      "one": "Добавлена {count} строка из файла",
+      "few": "Добавлено {count} строки из файла",
+      "many": "Добавлено {count} строк из файла",
+      "other": "Добавлено {count} строк из файла"
+    }
+  },
+  "export": {
+    "fileName": "{database} — {view}",
+    "saved": "Файл {file} сохранён в Загрузки"
+  },
+  "templates": {
+    "priority": {
+      "low": "Низкий",
+      "medium": "Средний",
+      "high": "Высокий"
+    },
+    "blank": {
+      "name": "Пустая база данных",
+      "description": "Таблица, которую можно настроить как угодно"
+    },
+    "tasks": {
+      "name": "Задачи",
+      "description": "Список дел на доске со сроками в календаре",
+      "props": {
+        "title": "Задача",
+        "status": "Статус",
+        "due": "Срок",
+        "priority": "Приоритет"
+      },
+      "views": {
+        "allTasks": "Все задачи"
+      }
+    },
+    "projects": {
+      "name": "Проекты",
+      "description": "Крупные цели, прогресс выполнения и сроки",
+      "props": {
+        "title": "Проект",
+        "status": "Статус",
+        "dates": "Сроки",
+        "progress": "Прогресс",
+        "priority": "Приоритет"
+      },
+      "views": {
+        "allProjects": "Все проекты",
+        "byStatus": "По статусу"
+      }
+    },
+    "reading": {
+      "name": "Список чтения",
+      "description": "Книги и статьи: что читаете и ваши впечатления",
+      "props": {
+        "title": "Название",
+        "author": "Автор",
+        "status": "Статус",
+        "rating": "Оценка",
+        "genre": "Жанр",
+        "pages": "Страниц",
+        "finished": "Прочитано"
+      },
+      "options": {
+        "want": "Хочу прочитать",
+        "reading": "Читаю",
+        "finished": "Прочитано",
+        "fiction": "Художественная литература",
+        "science": "Наука и нон-фикшн",
+        "history": "История",
+        "forClass": "По учёбе"
+      },
+      "views": {
+        "shelf": "Полка",
+        "byStatus": "По статусу"
+      }
+    },
+    "habits": {
+      "name": "Трекер привычек",
+      "description": "Строка на каждый день: отмечайте привычки и держите темп",
+      "props": {
+        "title": "День",
+        "date": "Дата",
+        "exercise": "Спорт",
+        "read": "Чтение 20 мин",
+        "sleep": "Сон 8 часов",
+        "water": "Вода",
+        "score": "Результат"
+      },
+      "views": {
+        "thisMonth": "Этот месяц",
+        "allDays": "Все дни"
+      }
+    },
+    "study": {
+      "name": "Журнал занятий",
+      "description": "Учёт времени по темам и предметам с автоматической суммой",
+      "props": {
+        "title": "Тема",
+        "date": "Дата",
+        "minutes": "Минуты",
+        "focus": "Концентрация"
+      },
+      "options": {
+        "low": "С отвлечениями",
+        "ok": "Нормально",
+        "deep": "Глубокий фокус"
+      },
+      "views": {
+        "log": "Журнал",
+        "minutesPerCourse": "Минуты по предметам"
+      }
+    },
+    "expenses": {
+      "name": "Бюджет",
+      "description": "Расходы по категориям с подсчётом итогов",
+      "props": {
+        "title": "Расход",
+        "amount": "Сумма",
+        "category": "Категория",
+        "date": "Дата",
+        "paid": "Оплачено"
+      },
+      "options": {
+        "food": "Еда",
+        "rent": "Аренда и жильё",
+        "transport": "Транспорт",
+        "books": "Книги и материалы",
+        "fun": "Развлечения",
+        "otherCategory": "Другое"
+      },
+      "views": {
+        "allSpending": "Все расходы",
+        "byCategory": "По категориям",
+        "thisMonth": "Этот месяц"
+      }
+    },
+    "applications": {
+      "name": "Отклики и заявки",
+      "description": "Вакансии, стажировки и программы: статус каждого отклика",
+      "props": {
+        "title": "Должность",
+        "company": "Компания",
+        "stage": "Этап",
+        "appliedOn": "Дата отклика",
+        "deadline": "Дедлайн",
+        "link": "Ссылка",
+        "contact": "Контакт"
+      },
+      "options": {
+        "wish": "Хочу подать",
+        "applied": "Отправлено",
+        "interview": "Интервью",
+        "offer": "Оффер",
+        "no": "Отказ"
+      },
+      "views": {
+        "pipeline": "Воронка"
+      }
+    },
+    "contacts": {
+      "name": "Контакты",
+      "description": "Коллеги, знакомые и контакты в одном месте",
+      "props": {
+        "email": "Email",
+        "phone": "Телефон",
+        "birthday": "День рождения"
+      },
+      "views": {
+        "everyone": "Все",
+        "cards": "Карточки"
+      }
+    },
+    "recipes": {
+      "name": "Рецепты",
+      "description": "Галерея блюд с подробными рецептами внутри страниц",
+      "props": {
+        "title": "Блюдо",
+        "meal": "Приём пищи",
+        "minutes": "Минуты",
+        "tried": "Приготовлено",
+        "source": "Источник"
+      },
+      "options": {
+        "breakfast": "Завтрак",
+        "lunch": "Обед",
+        "dinner": "Ужин",
+        "snack": "Перекус"
+      }
+    }
+  }
+}

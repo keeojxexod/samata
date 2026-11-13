@@ -7,6 +7,30 @@ test-results
 playwright-report
 .wrangler
 
-# Keys and secrets kept locally (Clerk, Supabase...): never committed.
+# Keys, secrets and environment variables
 .env
 .env.*
+*.pem
+*.key
+*.keystore
+*.p12
+
+# Local databases and runtime data
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Local test vaults and scratch scripts
+obsidian/
+test-*.mjs
+test-*.html
+
+# IDE and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini

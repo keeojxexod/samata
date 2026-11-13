@@ -1,0 +1,254 @@
+{
+  "kinds": {
+    "image": "Изображение",
+    "pdf": "PDF",
+    "document": "Документ",
+    "spreadsheet": "Таблица",
+    "presentation": "Презентация",
+    "audio": "Аудио",
+    "video": "Видео",
+    "archive": "Архив",
+    "code": "Код",
+    "text": "Текст",
+    "file": "Файл"
+  },
+  "files": {
+    "subtitle": {
+      "one": "{count} файл · {size}",
+      "few": "{count} файла · {size}",
+      "many": "{count} файлов · {size}",
+      "other": "{count} файлов · {size}"
+    },
+    "emptySubtitle": "Все прикреплённые и добавленные файлы в одном месте",
+    "addFiles": "Добавить файлы",
+    "layout": "Вид отображения",
+    "grid": "Сетка",
+    "list": "Список",
+    "kindFilter": "Тип файла",
+    "filter": {
+      "all": "Все",
+      "images": "Изображения",
+      "documents": "Документы",
+      "media": "Медиа",
+      "otherKinds": "Другое",
+      "unused": "Неиспользуемые"
+    },
+    "sortBy": "Сортировка",
+    "sort": {
+      "dateAdded": "По дате добавления",
+      "name": "По имени",
+      "size": "По размеру"
+    },
+    "search": "Поиск файлов",
+    "missing": "Не найден",
+    "usedInPlaces": {
+      "one": "Используется в {count} месте",
+      "few": "Используется в {count} местах",
+      "many": "Используется в {count} местах",
+      "other": "Используется в {count} местах"
+    },
+    "uses": {
+      "=0": "Не используется",
+      "one": "В {count} месте",
+      "few": "В {count} местах",
+      "many": "В {count} местах",
+      "other": "В {count} местах"
+    },
+    "noMatches": "Ничего не найдено",
+    "noMatchesText": "Попробуйте другое имя.",
+    "nothingHere": "Здесь пусто",
+    "nothingHereText": "Нет файлов этого типа.",
+    "empty": "Файлов пока нет",
+    "emptyText": "Перетащите файлы сюда, прикрепите их к заданиям или добавьте на страницу. Они хранятся на этом компьютере.",
+    "dropToAdd": "Перетащите для добавления в «Файлы»",
+    "addedFile": "Файл «{name}» добавлен",
+    "addedFiles": {
+      "one": "Добавлен {count} файл",
+      "few": "Добавлено {count} файла",
+      "many": "Добавлено {count} файлов",
+      "other": "Добавлено {count} файлов"
+    },
+    "tooLarge": "Файл «{name}» больше допустимого размера {limit}",
+    "trashTitle": "Переместить в корзину?",
+    "trashInUse": {
+      "one": "Файл «{name}» используется в {count} месте. Он продолжит работать там, пока вы не очистите корзину.",
+      "few": "Файл «{name}» используется в {count} местах. Он продолжит работать там, пока вы не очистите корзину.",
+      "many": "Файл «{name}» используется в {count} местах. Он продолжит работать там, пока вы не очистите корзину.",
+      "other": "Файл «{name}» используется в {count} местах. Он продолжит работать там, пока вы не очистите корзину."
+    },
+    "movedToTrash": "«{name}» перемещён в корзину",
+    "savedToDownloads": "«{name}» сохранён в «Загрузки»"
+  },
+  "preview": {
+    "label": "Предпросмотр файла",
+    "unreadable": "Не удалось прочитать этот файл.",
+    "missing": "Файл отсутствует в папке Samata.",
+    "noPreview": "Для этого типа файла предпросмотр недоступен.",
+    "openInDefaultApp": "Открыть в стандартном приложении",
+    "details": "Сведения",
+    "kind": "Тип",
+    "size": "Размер",
+    "added": "Добавлен",
+    "usedIn": "Используется в",
+    "notUsed": "Не используется ни на одной странице или в задании",
+    "gone": "Этого файла больше нет в вашей библиотеке."
+  },
+  "flashcards": {
+    "emptySubtitle": "Создавайте карточки на любой странице и повторяйте их здесь",
+    "dueToday": {
+      "=0": "Всё повторено",
+      "one": "{count} на сегодня",
+      "few": "{count} на сегодня",
+      "many": "{count} на сегодня",
+      "other": "{count} на сегодня"
+    },
+    "cardsInDeck": {
+      "one": "{count} карточка в {decks} колоде",
+      "few": "{count} карточки в {decks} колоде",
+      "many": "{count} карточек в {decks} колоде",
+      "other": "{count} карточек в {decks} колоде"
+    },
+    "cardsInDecks": {
+      "one": "{count} карточка в {decks} колодах",
+      "few": "{count} карточки в {decks} колодах",
+      "many": "{count} карточек в {decks} колодах",
+      "other": "{count} карточек в {decks} колодах"
+    },
+    "study": {
+      "=0": "Учить",
+      "one": "Учить {count}",
+      "few": "Учить {count}",
+      "many": "Учить {count}",
+      "other": "Учить {count}"
+    },
+    "allDecks": "Все колоды",
+    "decks": "Колоды",
+    "otherDecks": "Другие колоды",
+    "studyDue": "Повторить карточки на сегодня",
+    "studyAll": "Учить все карточки",
+    "openPage": "Открыть страницу",
+    "resetProgress": "Сбросить прогресс",
+    "empty": "Карточек пока нет",
+    "emptyText": "Введите /flashcard на любой странице. Напишите вопрос, нажмите Enter для ответа и ещё раз Enter для следующей карточки.",
+    "startDeck": "Начать колоду",
+    "cardCount": {
+      "one": "{count} карточка",
+      "few": "{count} карточки",
+      "many": "{count} карточек",
+      "other": "{count} карточек"
+    },
+    "due": {
+      "one": "{count} к повторению",
+      "few": "{count} к повторению",
+      "many": "{count} к повторению",
+      "other": "{count} к повторению"
+    },
+    "new": {
+      "one": "{count} новая",
+      "few": "{count} новые",
+      "many": "{count} новых",
+      "other": "{count} новых"
+    },
+    "mastered": "Усвоено: {percent}%",
+    "nothingDue": "На сегодня всё пройдено. Загляните завтра.",
+    "noCards": "Карточек пока нет. Введите /flashcard на странице.",
+    "resetTitle": "Сбросить прогресс?",
+    "resetMessage": "Все карточки в «{title}» снова станут новыми.",
+    "reset": "Сбросить"
+  },
+  "study": {
+    "label": "Изучение: {title}",
+    "shuffle": "Перемешать",
+    "shuffled": "Перемешано",
+    "answerFirst": "Сначала ответ",
+    "answerFirstOn": "Сначала ответ (включено)",
+    "progress": "{learned} из {total}",
+    "review": "Повторение",
+    "new": "Новая",
+    "reviewAnswerFirst": "Повторение · Сначала ответ",
+    "newAnswerFirst": "Новая · Сначала ответ",
+    "nothingWritten": "На этой стороне ничего не написано",
+    "noAnswer": "(Ответ не указан)",
+    "complete": "Сессия завершена",
+    "summary": {
+      "one": "{count} карточка · {percent}% запомнено · {duration}",
+      "few": "{count} карточки · {percent}% запомнено · {duration}",
+      "many": "{count} карточек · {percent}% запомнено · {duration}",
+      "other": "{count} карточек · {percent}% запомнено · {duration}"
+    },
+    "breakdown": "Результаты первого захода",
+    "neededAnotherLook": {
+      "one": "{count} карточка потребовала повторения.",
+      "few": "{count} карточки потребовали повторения.",
+      "many": "{count} карточек потребовали повторения.",
+      "other": "{count} карточек потребовали повторения."
+    },
+    "moreDue": {
+      "=0": "На сегодня больше ничего не осталось.",
+      "one": "Осталась ещё {count} карточка на сегодня.",
+      "few": "Осталось ещё {count} карточки на сегодня.",
+      "many": "Осталось ещё {count} карточек на сегодня.",
+      "other": "Осталось ещё {count} карточек на сегодня."
+    },
+    "twoSentences": "{first} {second}",
+    "seconds": {
+      "one": "{count} с",
+      "few": "{count} с",
+      "many": "{count} с",
+      "other": "{count} с"
+    },
+    "minutes": {
+      "one": "{count} мин",
+      "few": "{count} мин",
+      "many": "{count} мин",
+      "other": "{count} мин"
+    },
+    "hoursMinutes": "{hours} ч {minutes} мин",
+    "undoTip": "Отменить последний ответ",
+    "undo": "Отменить",
+    "howWell": "Насколько хорошо вы это помните?",
+    "spaceToShow": "Пробел — показать ответ",
+    "done": "Готово",
+    "showAnswer": "Показать ответ"
+  },
+  "grades": {
+    "again": "Снова",
+    "hard": "Трудно",
+    "good": "Хорошо",
+    "easy": "Легко"
+  },
+  "gaps": {
+    "now": "Сейчас",
+    "days": {
+      "one": "{count} дн.",
+      "few": "{count} дн.",
+      "many": "{count} дн.",
+      "other": "{count} дн."
+    },
+    "weeks": {
+      "one": "{count} нед.",
+      "few": "{count} нед.",
+      "many": "{count} нед.",
+      "other": "{count} нед."
+    },
+    "months": {
+      "one": "{count} мес.",
+      "few": "{count} мес.",
+      "many": "{count} мес.",
+      "other": "{count} мес."
+    },
+    "years": {
+      "one": "{count} г.",
+      "few": "{count} г.",
+      "many": "{count} л.",
+      "other": "{count} г."
+    }
+  },
+  "controls": {
+    "filter": "Фильтр",
+    "color": "Цвет",
+    "custom": "Свой цвет",
+    "customColor": "Пользовательский цвет",
+    "hueStrength": "Цветовой тон {hue}°, насыщенность {strength}%"
+  }
+}

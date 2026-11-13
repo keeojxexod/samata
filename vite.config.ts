@@ -17,11 +17,32 @@ function katexWoff2Only(): Plugin {
   };
 }
 
+function systemThemePlugin(): Plugin {
+  return {
+    name: 'system-theme-endpoint',
+    configureServer(server) {
+      server.middlewares.use('/__system_theme', (_req, res) => {
+        let theme = 'light';
+        try {
+          const { execSync } = require('child_process');
+          const out = execSync('reg query "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize" /v AppsUseLightTheme', { encoding: 'utf-8', windowsHide: true });
+          if (out.includes('0x0')) theme = 'dark';
+        } catch {}
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ theme }));
+      });
+    },
+  };
+}
+
 const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig({
-  plugins: [katexWoff2Only(), svelte()],
+  plugins: [katexWoff2Only(), svelte(), systemThemePlugin()],
   clearScreen: false,
+  optimizeDeps: {
+    include: ['@tauri-apps/api/mocks'],
+  },
   server: {
     port: 1420,
     strictPort: true,

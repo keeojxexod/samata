@@ -102,30 +102,24 @@ pub(crate) struct Derived {
 
 pub(crate) fn derive(content: &str) -> Derived {
     let has_todos = content.contains("\"taskItem\"");
-    let has_cards = content.contains("\"flashcard\"");
     let empty = || Derived { todos: "[]".into(), cards: "[]".into(), card_ids: "[]".into() };
-    if !has_todos && !has_cards {
+    if !has_todos {
         return empty();
     }
     let Ok(mut doc) = serde_json::from_str::<Value>(content) else { return empty() };
     let mut todos = Vec::new();
-    if has_todos {
-        let mut index = 0;
-        walk_todos(&mut doc, &mut |item| {
-            if !item.pointer("/attrs/checked").and_then(Value::as_bool).unwrap_or(false) {
-                let first = item.pointer("/content/0").cloned().unwrap_or(Value::Null);
-                todos.push(Value::Array(vec![index.into(), first]));
-            }
-            index += 1;
-        });
-    }
-    let cards = if has_cards { crate::cards::derive_cards(&doc) } else { Vec::new() };
-    // A link reads as its id here, never empty, just as its title would be.
-    let card_ids: Vec<&Value> = cards.iter().filter(|c| !block_text(c.get(1), None).is_empty()).filter_map(|c| c.get(0)).collect();
+    let mut index = 0;
+    walk_todos(&mut doc, &mut |item| {
+        if !item.pointer("/attrs/checked").and_then(Value::as_bool).unwrap_or(false) {
+            let first = item.pointer("/content/0").cloned().unwrap_or(Value::Null);
+            todos.push(Value::Array(vec![index.into(), first]));
+        }
+        index += 1;
+    });
     Derived {
         todos: Value::Array(todos).to_string(),
-        card_ids: serde_json::to_string(&card_ids).unwrap_or_else(|_| "[]".into()),
-        cards: Value::Array(cards).to_string(),
+        card_ids: "[]".into(),
+        cards: "[]".into(),
     }
 }
 
@@ -144,9 +138,78 @@ fn walk_todos(node: &mut Value, f: &mut dyn FnMut(&mut Value)) {
 impl Db {
     pub fn list_tags(&self) -> Result<Vec<Tag>> {
         let conn = self.conn();
-        let mut stmt = conn.prepare("SELECT name, color FROM tags ORDER BY name")?;
+        let mut stmt = conn.prepare("SELECT name, color FROM tags WHERE deleted = 0 ORDER BY name")?;
         let rows = stmt.query_map([], |r| Ok(Tag { name: r.get(0)?, color: r.get(1)? }))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// All pairs of (source_page_id, target_page_id) across live pages.
+    pub fn list_page_links(&self) -> Result<Vec<(String, String)>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT p.id, l.target
+             FROM page_links l
+             JOIN pages p ON p.rid = l.page_rid
+             JOIN pages t ON t.id = l.target
+             WHERE p.deleted_at IS NULL AND t.deleted_at IS NULL AND p.id != l.target",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let mut pairs: Vec<(String, String)> = rows.collect::<rusqlite::Result<_>>()?;
+
+        let mut rel_stmt = conn.prepare(
+            "SELECT db_id, id FROM db_properties WHERE type = 'relation' AND deleted = 0",
+        )?;
+        let rel_rows = rel_stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        let mut active_relations: HashMap<String, std::collections::HashSet<String>> = HashMap::new();
+        for r in rel_rows.flatten() {
+            active_relations.entry(r.0).or_default().insert(r.1);
+        }
+
+        let mut db_stmt = conn.prepare(
+            "SELECT r.page_id, p.parent_id, r.cells
+             FROM db_rows r
+             JOIN pages p ON p.id = r.page_id
+             WHERE p.deleted_at IS NULL",
+        )?;
+        let db_rows = db_stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut live_stmt = conn.prepare("SELECT id FROM pages WHERE deleted_at IS NULL")?;
+        let live_ids: std::collections::HashSet<String> = live_stmt
+            .query_map([], |r| r.get(0))?
+            .filter_map(std::result::Result::ok)
+            .collect();
+
+        for row in db_rows.flatten() {
+            let (source_id, parent_id, cells) = row;
+            let Some(parent_id) = parent_id else { continue };
+            let Some(prop_ids) = active_relations.get(&parent_id) else { continue };
+
+            if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&cells) {
+                for prop_id in prop_ids {
+                    if let Some(val) = map.get(prop_id) {
+                        if let Some(arr) = val.as_array() {
+                            for item in arr {
+                                if let Some(target) = item.as_str() {
+                                    if target != source_id && live_ids.contains(target) {
+                                        pairs.push((source_id.clone(), target.to_string()));
+                                    }
+                                }
+                            }
+                        } else if let Some(target) = val.as_str() {
+                            if target != source_id && live_ids.contains(target) {
+                                pairs.push((source_id.clone(), target.to_string()));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(pairs)
     }
 
     /// Replaces an item's tags. Returns the cleaned, de-duplicated list.
@@ -163,11 +226,19 @@ impl Db {
         if tx.execute(&sql, params![serde_json::to_string(&clean)?, id])? == 0 {
             return fail("Item not found");
         }
+        let stamp = crate::sync::tick(&tx)?;
+        if table == crate::db::Table::Pages {
+            crate::db::stamp_page(&tx, id, &["tags"], &stamp)?;
+        }
         for t in &clean {
-            tx.execute(
-                "INSERT OR IGNORE INTO tags (name, color, created_at) VALUES (?1, '', ?2)",
-                params![t, now()],
+            let changed = tx.execute(
+                "INSERT INTO tags (name, color, created_at, clock, deleted) VALUES (?1, '', ?2, ?3, 0)
+                 ON CONFLICT(name) DO UPDATE SET deleted = 0",
+                params![t, now(), stamp],
             )?;
+            if changed > 0 {
+                crate::sync::mark(&tx, "tag", t, &stamp)?;
+            }
         }
         tx.commit()?;
         Ok(clean)
@@ -177,11 +248,16 @@ impl Db {
         if color.len() > 16 || !color.chars().all(|c| c.is_ascii_alphanumeric()) {
             return fail("Unknown colour");
         }
-        self.conn().execute(
-            "INSERT INTO tags (name, color, created_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT(name) DO UPDATE SET color = excluded.color",
-            params![name, color, now()],
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let stamp = crate::sync::tick(&tx)?;
+        tx.execute(
+            "INSERT INTO tags (name, color, created_at, clock, deleted) VALUES (?1, ?2, ?3, ?4, 0)
+             ON CONFLICT(name) DO UPDATE SET color = excluded.color, clock = excluded.clock, deleted = 0",
+            params![name, color, now(), stamp],
         )?;
+        crate::sync::mark(&tx, "tag", name, &stamp)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -194,6 +270,7 @@ impl Db {
         }
         let mut conn = self.conn();
         let tx = conn.transaction()?;
+        let stamp = crate::sync::tick(&tx)?;
         let needle = format!("%{}%", serde_json::to_string(from)?);
         for table in TAGGED {
             let rows: Vec<(String, String)> = {
@@ -214,6 +291,9 @@ impl Db {
                 }
                 let sql = format!("UPDATE {} SET tags = ?1 WHERE id = ?2", table.name());
                 tx.execute(&sql, params![serde_json::to_string(&tags)?, id])?;
+                if table == crate::db::Table::Pages {
+                    crate::db::stamp_page(&tx, &id, &["tags"], &stamp)?;
+                }
             }
         }
         match &to {
@@ -222,14 +302,25 @@ impl Db {
                     .query_row("SELECT color FROM tags WHERE name = ?1", [from], |r| r.get(0))
                     .optional()?
                     .unwrap_or_default();
-                tx.execute("DELETE FROM tags WHERE name = ?1", [from])?;
                 tx.execute(
-                    "INSERT OR IGNORE INTO tags (name, color, created_at) VALUES (?1, ?2, ?3)",
-                    params![to, color, now()],
+                    "UPDATE tags SET deleted = 1, clock = ?1 WHERE name = ?2",
+                    params![stamp, from],
                 )?;
+                crate::sync::mark(&tx, "tag", from, &stamp)?;
+                tx.execute(
+                    "INSERT INTO tags (name, color, created_at, clock, deleted) VALUES (?1, ?2, ?3, ?4, 0)
+                     ON CONFLICT (name) DO UPDATE SET color = case when tags.color = '' then excluded.color else tags.color end,
+                                                      clock = excluded.clock, deleted = 0",
+                    params![to, color, now(), stamp],
+                )?;
+                crate::sync::mark(&tx, "tag", to, &stamp)?;
             }
             None => {
-                tx.execute("DELETE FROM tags WHERE name = ?1", [from])?;
+                tx.execute(
+                    "UPDATE tags SET deleted = 1, clock = ?1 WHERE name = ?2",
+                    params![stamp, from],
+                )?;
+                crate::sync::mark(&tx, "tag", from, &stamp)?;
             }
         }
         tx.commit()?;
@@ -331,6 +422,8 @@ impl Db {
         tx.execute("UPDATE page_content SET content = ?1 WHERE rid = ?2", params![content, rid])?;
         tx.execute("UPDATE pages SET updated_at = ?1 WHERE rid = ?2", params![ts, rid])?;
         crate::db::index_content(&tx, rid, &content)?;
+        let stamp = crate::sync::tick(&tx)?;
+        crate::db::stamp_page(&tx, page_id, &["content"], &stamp)?;
         tx.commit()?;
         Ok(ts)
     }

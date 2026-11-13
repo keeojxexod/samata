@@ -11,11 +11,9 @@ import { ui, type MenuItem } from './ui.svelte';
 import { prefs } from './prefs.svelte';
 import { toDocx } from './docx';
 import { exportImage } from './export-images';
-import { cards } from './cards.svelte';
-import { databases } from './databases.svelte';
 import { split } from './split.svelte';
 import { tabs } from './tabs.svelte';
-import { cowork } from './cowork.svelte';
+import { databases } from './databases.svelte';
 import { t } from './i18n';
 import { fmt } from './i18n/format';
 
@@ -153,22 +151,16 @@ export function pageMenuItems(id: string, opts: { words?: number; sidebar?: bool
     },
     { label: t('pages.menu.openInNewTab'), icon: 'plus', hint: t('pages.menu.modClick', { mod: MOD }), action: () => void tabs.openPage(id) },
     { label: t('common.actions.openToTheSide'), icon: 'split', hint: t('pages.menu.altClick'), action: () => split.show(id) },
-    cowork.isLive(id)
-      ? { label: t('pages.menu.liveSession'), icon: 'user', hint: t('pages.menu.liveSessionHint'), action: () => (ui.liveSheet = id) }
-      : { label: t('pages.menu.inviteFriend'), icon: 'user', action: () => (ui.inviteSheet = id) },
   ];
   if (opts.sidebar) {
-    items.push(
-      { label: t('pages.menu.addSubpage'), icon: 'page-plus', action: () => void store.create(id) },
-      {
-        label: t('common.actions.rename'),
-        icon: 'pencil',
-        action: () => {
-          store.open(id);
-          ui.focusTitle = id;
-        },
+    items.push({
+      label: t('common.actions.rename'),
+      icon: 'pencil',
+      action: () => {
+        store.open(id);
+        ui.focusTitle = id;
       },
-    );
+    });
   }
   items.push({ label: t('common.actions.duplicate'), icon: 'copy', action: () => void store.duplicate(id) });
   // A database row can become a template; a template makes rows.
@@ -187,16 +179,17 @@ export function pageMenuItems(id: string, opts: { words?: number; sidebar?: bool
       },
     });
   }
-  const deck = cards.deck(id);
-  if (deck) {
-    items.push({ label: t('pages.menu.studyFlashcards', { count: deck.count }), icon: 'cards', action: () => void cards.study([id], page.title || t('common.untitled'), { all: !(deck.due + deck.fresh) }) });
-  }
   if (!opts.sidebar) {
     items.push({
       label: t('pages.menu.fullWidth'),
       icon: 'width',
       checked: page.fullWidth,
       action: () => store.update(id, { fullWidth: !page.fullWidth }, { immediate: true }),
+    });
+    items.push({
+      label: page.showBacklinks === false ? t('pages.menu.showBacklinks') : t('pages.menu.hideBacklinks'),
+      icon: 'link',
+      action: () => store.update(id, { showBacklinks: page.showBacklinks === false }, { immediate: true }),
     });
   }
   items.push(

@@ -88,9 +88,35 @@
 
 {#if prop.type === 'title'}
   <span class="v-title" class:wrap>
-    {#if page?.icon}<span class="emoji"><PageIcon icon={page.icon} /></span>{/if}
+    {#if page?.icon}
+      <span class="emoji"><PageIcon icon={page.icon} /></span>
+    {:else}
+      <span class="glyph"><Icon name={page?.kind === 'database' ? 'database' : 'page'} size={14} /></span>
+    {/if}
     <span class="t">{page?.title || ''}</span>
   </span>
+{:else if prop.id === 'database'}
+  {#if v}
+    {@const targetDbId = databases.dbOf(row.id)}
+    {@const dbMeta = targetDbId ? store.byId.get(targetDbId) : null}
+    {#if targetDbId}
+      <button
+        class="chip-link"
+        tabindex="-1"
+        onclick={(e) => {
+          e.stopPropagation();
+          store.open(targetDbId);
+        }}
+      >
+        {#if dbMeta?.icon}<span class="emoji small"><PageIcon icon={dbMeta.icon} /></span>{:else}<Icon name="database" size={12} />{/if}<span>{v}</span>
+      </button>
+    {:else}
+      {@const isDb = databases.isDatabase(row.id) || page?.kind === 'database'}
+      <span class="chip-link static">
+        <Icon name={isDb ? 'database' : 'page'} size={12} /><span>{v}</span>
+      </span>
+    {/if}
+  {/if}
 {:else if prop.type === 'text'}
   <span class="v-text" class:wrap>{v}</span>
 {:else if prop.type === 'number'}
@@ -132,13 +158,13 @@
   <button
     class="v-check round"
     class:on={v === true}
-    class:readonly={!oncheck}
+    class:readonly={!oncheck || prop.id === 'favorite'}
     role="checkbox"
     aria-checked={v === true}
     aria-label={prop.name}
     tabindex="-1"
     onclick={(e) => {
-      if (!oncheck) return;
+      if (!oncheck || prop.id === 'favorite') return;
       e.stopPropagation();
       oncheck();
     }}
@@ -210,6 +236,12 @@
     gap: 6px;
     min-width: 0;
     font-weight: var(--fw-500);
+  }
+  .v-title .glyph {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    color: var(--text-3);
   }
   .v-title .t,
   .v-text {
@@ -305,6 +337,12 @@
   }
   .chip-link:hover {
     background: var(--fill-3);
+  }
+  .chip-link.static {
+    cursor: default;
+  }
+  .chip-link.static:hover {
+    background: var(--fill);
   }
   .chip-link > span:last-child {
     overflow: hidden;

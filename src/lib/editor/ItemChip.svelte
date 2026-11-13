@@ -99,8 +99,8 @@
         ontoggle={() => planner.toggleDone(id)}
       />
     </span>
-  {:else if file && !missing}
-    <span class="chip-icon"><FileTile {file} size={block ? 22 : 16} thumb={false} /></span>
+  {:else if file && !missing && block}
+    <span class="chip-icon"><FileTile {file} size={22} thumb={false} /></span>
   {:else}
     <span class="chip-icon" style:color={event && !missing ? planner.eventColor(event) : undefined}>
       {#if page?.icon && !missing}<span class="emoji"><PageIcon icon={page.icon} /></span>
@@ -118,52 +118,116 @@
 <style>
   .chip {
     display: inline-flex;
-    align-items: baseline;
-    gap: 0.28em;
-    padding: 0 0.15em;
-    margin: 0 -0.05em;
-    border-radius: 4px;
+    align-items: center;
+    gap: 0.35em;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 0.16em 0.5em;
+    margin: 0 2px 0 0;
+    border-radius: 6px;
     color: var(--text);
+    font-family: inherit;
+    font-size: inherit;
+    font-weight: inherit;
+    letter-spacing: inherit;
+    line-height: 1.25;
+    vertical-align: middle;
     white-space: nowrap;
-    cursor: default;
+    cursor: pointer;
+    box-sizing: border-box;
     transition: background-color var(--dur-fast) var(--ease);
   }
-  .chip:hover {
+  :global(.prose .page-mention:first-child) > .chip,
+  :global(.prose :is(p, h1, h2, h3, li, blockquote, div) > .page-mention:first-child) > .chip,
+  :global(.prose br + .page-mention) > .chip {
+    margin-left: 0 !important;
+  }
+  .chip.page {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+  .chip.page:hover {
+    background: color-mix(in srgb, var(--accent) 26%, transparent);
+  }
+  .chip.file {
+    background: var(--fill-2);
+  }
+  .chip.file:hover {
+    background: var(--fill-3);
+  }
+  .assignment,
+  .event {
     background: var(--fill);
+  }
+  .assignment:hover,
+  .event:hover {
+    background: var(--fill-2);
   }
   .chip-icon {
     display: inline-flex;
-    align-self: center;
+    align-items: center;
+    justify-content: center;
+    width: 1em;
+    height: 1em;
+    flex: none;
+    line-height: 1;
     color: var(--text-2);
+  }
+  .chip-icon :global(svg.icon),
+  .chip-icon :global(svg.page-glyph) {
+    width: 0.95em;
+    height: 0.95em;
+  }
+  .chip-icon :global(.tile) {
+    width: 1.1em !important;
+    height: 1.1em !important;
+    border-radius: 4px !important;
+  }
+  .chip-icon :global(.tile svg.icon) {
+    width: 0.7em !important;
+    height: 0.7em !important;
   }
   .chip-icon.check {
     margin-right: 0.08em;
   }
   .emoji {
-    font-size: 0.95em;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1em;
+    height: 1em;
+    font-size: 1em;
     line-height: 1;
   }
   .chip-title {
-    font-weight: var(--fw-550);
+    display: inline-block;
+    font-family: inherit;
+    font-size: inherit;
+    font-weight: inherit;
+    letter-spacing: inherit;
+    line-height: 1.25;
     white-space: normal;
-    text-decoration: underline;
+    text-decoration: none;
     text-decoration-thickness: 1px;
-    text-decoration-color: var(--text-4);
-    text-underline-offset: 0.22em;
+    text-decoration-color: var(--text-2);
+    text-underline-offset: 0.18em;
     transition: text-decoration-color var(--dur-fast) var(--ease);
   }
   .chip:hover .chip-title {
+    text-decoration: underline;
     text-decoration-color: var(--text-2);
   }
   /* Planner items read as tags rather than links. */
   .assignment .chip-title,
-  .event .chip-title,
-  .file .chip-title {
-    text-decoration: none;
+  .event .chip-title {
+    text-decoration: none !important;
+  }
+  .assignment:hover .chip-title,
+  .event:hover .chip-title {
+    text-decoration: none !important;
   }
   .chip-title.done {
     color: var(--text-3);
-    text-decoration: line-through;
+    text-decoration: line-through !important;
   }
   .chip-meta {
     font-family: var(--font-ui);
@@ -178,19 +242,6 @@
   .chip-meta.today {
     color: var(--c-orange);
   }
-  .assignment,
-  .event,
-  .file {
-    padding: 0.08em 0.4em;
-    line-height: 1.35;
-    border-radius: 6px;
-    background: var(--fill);
-  }
-  .assignment:hover,
-  .event:hover,
-  .file:hover {
-    background: var(--fill-2);
-  }
 
   /* Block form: a full-width row, like a sub-page in a list. */
   .chip.block {
@@ -201,14 +252,21 @@
     padding: 4px 8px;
     margin: 0 -8px;
     border-radius: var(--r-sm);
-    background: none;
+    background: none !important;
+    vertical-align: baseline;
   }
   .chip.block:hover {
-    background: var(--fill);
+    background: var(--fill) !important;
   }
   .chip.block .chip-icon {
     width: 24px;
+    height: 24px;
     justify-content: center;
+  }
+  .chip.block .chip-icon :global(svg.icon),
+  .chip.block .chip-icon :global(svg.page-glyph) {
+    width: 18px;
+    height: 18px;
   }
   .chip.block .emoji {
     font-size: 18px;
@@ -219,16 +277,16 @@
 
   .missing {
     color: var(--text-3);
-    background: none;
+    background: none !important;
   }
   .missing .chip-icon {
     color: var(--text-4);
   }
   .missing .chip-title {
     font-weight: var(--fw-400);
-    text-decoration-line: line-through;
+    text-decoration-line: line-through !important;
   }
   .missing:hover {
-    background: none;
+    background: none !important;
   }
 </style>

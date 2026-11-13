@@ -10,7 +10,7 @@ import { isMac } from './lib/platform';
 if (isMac) document.documentElement.classList.add('mac');
 
 // In a plain browser (UI development without the Rust side), fake the backend.
-if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window)) {
+if (!('__TAURI_INTERNALS__' in window)) {
   await import('./dev-mock');
 }
 

@@ -30,6 +30,7 @@ import type {
   NewRow,
   Property,
   CellValue,
+  SyncStatus,
 } from './types';
 
 export const api = {
@@ -110,6 +111,7 @@ export const api = {
   /** Renames a tag everywhere, or deletes it with `to = null`. */
   renameTag: (from: string, to: string | null) => invoke<void>('rename_tag', { from, to }),
   backlinks: (id: string) => invoke<string[]>('backlinks', { id }),
+  listPageLinks: () => invoke<[string, string][]>('list_page_links'),
   listTodos: () => invoke<Todo[]>('list_todos'),
   setTodo: (pageId: string, index: number, key: string, checked: boolean) =>
     invoke<number>('set_todo', { pageId, index, key, checked }),
@@ -163,6 +165,10 @@ export const api = {
   trashItem: (table: TrashTable, id: string) => invoke<number>('trash_item', { table, id }),
   restoreItem: (table: TrashTable, id: string) => invoke<void>('restore_item', { table, id }),
   deleteItem: (table: TrashTable, id: string) => invoke<void>('delete_item', { table, id }),
+  getSystemTheme: () => invoke<string>('get_system_theme'),
+  syncStatus: () => invoke<SyncStatus>('sync_status'),
+  syncSetFolder: (folder: string | null) => invoke<SyncStatus>('sync_set_folder', { folder }),
+  syncNow: (full = false) => invoke<SyncStatus>('sync_now', { full }),
 };
 
 export function fileUrl(name: string): string {

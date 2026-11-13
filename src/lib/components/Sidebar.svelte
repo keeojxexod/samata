@@ -1,28 +1,26 @@
 <script lang="ts">
+  import { flip } from 'svelte/animate';
   import Logo from './Logo.svelte';
   import PageIcon from './PageIcon.svelte';
   import Icon from './Icon.svelte';
   import TreeItem, { drag, pageDragImage } from './TreeItem.svelte';
-  import { prefs } from '../prefs.svelte';
+  import { prefs, syncSystemTheme, type Theme } from '../prefs.svelte';
   import { shownInSidebar, sidebarItemMenu } from '../sidebar-items';
   import { tabs } from '../tabs.svelte';
-  import { friends } from '../friends.svelte';
-  import { cowork } from '../cowork.svelte';
   import { store, type AppView } from '../store.svelte';
   import { tags } from '../tags.svelte';
   import { planner } from '../planner.svelte';
   import { library } from '../library.svelte';
-  import { cards } from '../cards.svelte';
   import { databases } from '../databases.svelte';
   import { pageMenuItems } from '../page-actions';
+  import { setLastSidebarNav } from '../sidebar-nav.svelte';
   import { itemsByDay } from '../calendar.svelte';
   import { clock } from '../clock.svelte';
-  import { dueState } from '../dates';
-  import { colorVar } from '../colors';
   import { comboKeys, shortcuts, type ShortcutId } from '../shortcuts.svelte';
-  import { Progressive, sliceKeeping } from '../progressive.svelte';
+  import { changeLook } from '../look-transition';
   import { ui } from '../ui.svelte';
-  import { t } from '../i18n';
+  import { ALL_PAGES_DB_ID } from '../types';
+  import { t, type MessageKey } from '../i18n';
   import { fmt } from '../i18n/format';
 
   const MIN = 208;
@@ -30,11 +28,15 @@
   const DEFAULT = 252;
 
   let resizing = $state(false);
-  let rootDrop = $state(false);
+  let isScrolled = $state(false);
 
-  // Thousands of top-level pages render as you scroll to them.
-  const lazyRoots = new Progressive(100, 200);
-  const roots = $derived(sliceKeeping(store.roots, lazyRoots.limit, (p) => store.openPath.has(p.id)));
+  // 20-30 recently edited pages, newest first
+  const recentPages = $derived.by(() => {
+    return store.all
+      .filter((p) => !p.deletedAt && p.kind !== 'database' && p.id !== ALL_PAGES_DB_ID)
+      .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0))
+      .slice(0, 30);
+  });
 
   function startResize(e: PointerEvent) {
     e.preventDefault();
@@ -59,23 +61,6 @@
     prefs.sections[name] = !prefs.sections[name];
   }
 
-  // Dropping below the tree moves a page to the end of the top level.
-  function onRootDragOver(e: DragEvent) {
-    if (!drag.id || drag.from) return;
-    e.preventDefault();
-    rootDrop = true;
-  }
-
-  function onRootDrop(e: DragEvent) {
-    rootDrop = false;
-    const id = drag.id;
-    if (!id || drag.from) return;
-    e.preventDefault();
-    const count = store.roots.filter((p) => p.id !== id).length;
-    void store.move(id, null, count);
-  }
-
-  const overdue = $derived(planner.dueSoon.some((a) => dueState(a, clock.today, clock.time) === 'overdue'));
   const todayEvents = $derived.by(() => {
     const d = itemsByDay(clock.today, clock.today).get(clock.today);
     return d ? d.allDay.length + d.timed.length : 0;
@@ -83,40 +68,24 @@
 
   const nav: { view: AppView; label: string; icon: string; key: ShortcutId }[] = [
     { view: 'home', label: t('common.views.home'), icon: 'home', key: 'goHome' },
-    { view: 'assignments', label: t('common.views.assignments'), icon: 'assignment', key: 'goAssignments' },
     { view: 'calendar', label: t('common.views.calendar'), icon: 'calendar', key: 'goCalendar' },
     { view: 'files', label: t('common.views.files'), icon: 'files', key: 'goFiles' },
-    { view: 'cards', label: t('common.views.flashcards'), icon: 'cards', key: 'goCards' },
-    { view: 'friends', label: t('common.views.friends'), icon: 'users', key: 'goFriends' },
+    { view: 'entries', label: t('common.views.entries'), icon: 'table', key: 'goEntries' },
   ];
   const shownNav = $derived(nav.filter((n) => shownInSidebar(n.view)));
   const searchKeys = $derived(shortcuts.combos('search')[0] ? comboKeys(shortcuts.combos('search')[0]).join(' ') : '');
-  /** Friend requests and invites to write together, waiting for an answer. */
-  const waiting = $derived(friends.incoming.length + cowork.incoming.length);
   const counts = $derived<Record<string, number>>({
-    assignments: planner.dueSoon.length,
     calendar: todayEvents,
     files: library.live.length,
-    cards: cards.dueCount,
-    friends: waiting,
+    entries: databases.rowCount(ALL_PAGES_DB_ID),
   });
   const countTips = $derived<Record<string, string>>({
-    assignments: t(overdue ? 'shell.sidebar.dueSoonOverdue' : 'shell.sidebar.dueSoon', { count: planner.dueSoon.length }),
     calendar: t('shell.sidebar.eventsToday', { count: todayEvents }),
     files: t('shell.sidebar.fileCount', { count: library.live.length }),
-    cards: t('shell.sidebar.cardsToStudy', { count: cards.dueCount }),
-    friends: t('shell.sidebar.waiting', { count: waiting }),
+    entries: t('shell.sidebar.entriesCount', { count: databases.rowCount(ALL_PAGES_DB_ID) }),
   });
   /** A count at the end of a row: the locale's digits, no thousands separator (there's little room). */
   const badge = (n: number) => fmt.number(n, { useGrouping: false });
-
-
-  /** Open assignments per course. */
-  const courseOpen = $derived.by(() => {
-    const map = new Map<string, number>();
-    for (const a of planner.live) if (a.courseId && a.status !== 'done') map.set(a.courseId, (map.get(a.courseId) ?? 0) + 1);
-    return map;
-  });
 
   /** The database open, or the one whose row is open. */
   const openDb = $derived(store.current?.kind === 'database' ? store.current.id : databases.dbOf(store.currentId));
@@ -132,18 +101,51 @@
     else ui.openMenu({ x: e.clientX, y: e.clientY, items, onClose });
   }
 
-  async function addCourse() {
-    const c = await planner.promptCourse();
-    if (c) store.openCourse(c.id);
+  // App-wide buttons: appearance, Trash and Settings moved to bottom sidebar.
+  const themeIcon = $derived(prefs.theme === 'system' ? 'monitor' : prefs.theme === 'dark' ? 'moon' : 'sun');
+  const THEME_TIPS = { system: 'shell.titleBar.appearance.system', dark: 'shell.titleBar.appearance.dark', light: 'shell.titleBar.appearance.light' } as const satisfies Record<Theme, MessageKey>;
+  const themeTip = $derived(t(THEME_TIPS[prefs.theme] ?? THEME_TIPS.light));
+  function cycleTheme() {
+    void syncSystemTheme();
+    changeLook(() => (prefs.theme = prefs.theme === 'system' ? 'light' : prefs.theme === 'light' ? 'dark' : 'system'));
+  }
+  const trashCount = $derived(
+    store.trash.length +
+      planner.events.filter((e) => e.deletedAt).length +
+      library.files.filter((f) => f.deletedAt).length,
+  );
+
+  let trashHover = $state(false);
+  function onTrashDragOver(e: DragEvent) {
+    if (!drag.id) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    trashHover = true;
+  }
+  function onTrashDrop(e: DragEvent) {
+    const id = drag.id;
+    trashHover = false;
+    if (!id) return;
+    e.preventDefault();
+    drag.id = null;
+    void store.trashPage(id);
   }
 
+  function onSidebarClick(e: MouseEvent) {
+    const el = (e.target as HTMLElement | null)?.closest<HTMLElement>(
+      '.sidebar .views .nav-main, .sidebar .scroll [role="treeitem"], .sidebar .scroll .tag-list .nav-main'
+    );
+    if (el && !(e.target as HTMLElement | null)?.closest('.act, .row-more, .section-add, .section-title, .collapse')) {
+      setLastSidebarNav(el);
+    }
+  }
 </script>
 
-<aside class="sidebar" class:resizing style:width="{prefs.sidebarWidth}px">
+<aside class="sidebar" class:resizing style:width="{prefs.sidebarWidth}px" onclickcapture={onSidebarClick}>
   <div class="head" data-tauri-drag-region>
     <div class="brand" data-tauri-drag-region>
       <Logo size={20} />
-      <span data-tauri-drag-region>Thought Desk</span>
+      <span data-tauri-drag-region>Samata</span>
     </div>
     <div class="head-actions">
       <button class="icon-btn collapse" onclick={() => (prefs.sidebarOpen = false)} data-tip={t('shell.sidebar.hide')} data-tip-key={shortcuts.label('sidebar')}>
@@ -162,22 +164,22 @@
   </button>
 
   {#if shownNav.length}
-  <nav class="views" aria-label={t('shell.sidebar.views')}>
+  <nav class="views" class:scrolled={isScrolled} aria-label={t('shell.sidebar.views')}>
     {#each shownNav as n (n.view)}
       <div class="nav-row" class:active={store.view === n.view}>
-        <button class="nav-main" onclick={(e) => (e.ctrlKey || e.metaKey ? tabs.open({ view: n.view, id: null }, { focus: false }) : store.go(n.view))} onmousedown={(e) => e.button === 1 && e.preventDefault()} onauxclick={(e) => e.button === 1 && (e.preventDefault(), tabs.open({ view: n.view, id: null }, { focus: false }))} oncontextmenu={(e) => sidebarItemMenu(e, n.view)} aria-current={store.view === n.view ? 'page' : undefined} data-tip={n.label} data-tip-key={shortcuts.label(n.key)}>
+        <button class="nav-main" data-view={n.view} onclick={(e) => (e.ctrlKey || e.metaKey ? tabs.open({ view: n.view, id: null }, { focus: false }) : store.go(n.view))} onmousedown={(e) => e.button === 1 && e.preventDefault()} onauxclick={(e) => e.button === 1 && (e.preventDefault(), tabs.open({ view: n.view, id: null }, { focus: false }))} oncontextmenu={(e) => sidebarItemMenu(e, n.view)} aria-current={store.view === n.view ? 'page' : undefined} data-tip={n.label} data-tip-key={shortcuts.label(n.key)}>
           <span class="lead tinted"><Icon name={n.icon} /></span>
           <span class="label">{n.label}</span>
         </button>
         {#if counts[n.view]}
-          <span class="count" class:alert={n.view === 'assignments' && overdue} class:news={n.view === 'friends'} data-tip={countTips[n.view]}>{badge(counts[n.view])}</span>
+          <span class="count" data-tip={countTips[n.view]}>{badge(counts[n.view])}</span>
         {/if}
       </div>
     {/each}
   </nav>
   {/if}
 
-  <div class="scroll">
+  <div class="scroll" onscroll={(e) => (isScrolled = (e.currentTarget as HTMLElement).scrollTop > 2)}>
     {#if store.favorites.length && shownInSidebar('favorites')}
       <section>
         <div class="section-head">
@@ -196,37 +198,6 @@
       </section>
     {/if}
 
-    {#if planner.loaded && shownInSidebar('courses')}
-      <section>
-        <div class="section-head">
-          <button class="section-title" onclick={() => toggleSection('courses')} oncontextmenu={(e) => sidebarItemMenu(e, 'courses')} aria-expanded={!prefs.sections.courses}>
-            {t('shell.sidebar.sections.courses')}
-            <span class="caret" class:closed={prefs.sections.courses}><Icon name="chevron-down" size={11} stroke={2.4} /></span>
-          </button>
-          <button class="section-add" onclick={addCourse} data-tip={t('shell.sidebar.newCourse')}><Icon name="plus" size={14} stroke={2} /></button>
-        </div>
-        {#if !prefs.sections.courses}
-          <div class="tag-list">
-            {#each planner.courses as c (c.id)}
-              {@const open = courseOpen.get(c.id) ?? 0}
-              <div class="nav-row" class:active={store.view === 'course' && store.courseId === c.id}>
-                <button class="nav-main" onclick={() => store.openCourse(c.id)}>
-                  <span class="lead"><span class="dot" style:--dot={colorVar(c.color)}></span></span>
-                  <span class="label">{c.name || t('common.untitled')}</span>
-                </button>
-                {#if open}<span class="count" data-tip={t('shell.sidebar.openAssignments', { count: open })}>{badge(open)}</span>{/if}
-              </div>
-            {:else}
-              <button class="row-btn muted" onclick={addCourse}>
-                <span class="lead"><Icon name="plus" /></span>
-                <span class="label">{t('shell.sidebar.addCourse')}</span>
-              </button>
-            {/each}
-          </div>
-        {/if}
-      </section>
-    {/if}
-
     {#if databases.loaded && shownInSidebar('databases')}
       <section>
         <div class="section-head">
@@ -238,11 +209,12 @@
         </div>
         {#if !prefs.sections.databases}
           <div class="tag-list">
-            {#each databases.list as d (d.id)}
+            {#each databases.list.filter(d => d.id !== ALL_PAGES_DB_ID) as d (d.id)}
               {@const n = databases.rowCount(d.id)}
               <div class="nav-row db-row" class:active={openDb === d.id} class:menu-open={dbMenuFor === d.id}>
                 <button
                   class="nav-main"
+                  data-db-id={d.id}
                   draggable="true"
                   onclick={() => store.open(d.id)}
                   onpointerenter={() => void databases.ensure([d.id])}
@@ -258,7 +230,15 @@
                   <span class="lead">{#if d.icon}<span class="emoji"><PageIcon icon={d.icon} /></span>{:else}<Icon name="database" />{/if}</span>
                   <span class="label">{d.title || t('common.untitledDatabase')}</span>
                 </button>
-                <button class="row-more" onclick={(e) => dbMenu(e, d.id, e.currentTarget as Element)} aria-label={t('common.actions.more')} data-tip={t('common.actions.more')}><Icon name="more" size={15} /></button>
+                <button
+                  class="row-more"
+                  onclick={(e) => {
+                    e.stopPropagation();
+                    dbMenu(e, d.id, e.currentTarget as Element);
+                  }}
+                  aria-label={t('common.actions.more')}
+                  data-tip={t('common.actions.more')}><Icon name="more" size={15} /></button
+                >
                 {#if n}<span class="count" data-tip={t('shell.rowCount', { count: n })}>{badge(n)}</span>{/if}
               </div>
             {:else}
@@ -284,7 +264,7 @@
           <div class="tag-list">
             {#each tags.used as name (name)}
               <div class="nav-row" class:active={store.view === 'tag' && store.tag === name}>
-                <button class="nav-main" onclick={() => store.openTag(name)}>
+                <button class="nav-main" data-tag={name} onclick={() => store.openTag(name)}>
                   <span class="lead"><span class="dot" style:--dot={tags.color(name)}></span></span>
                   <span class="label">#{name}</span>
                 </button>
@@ -299,35 +279,56 @@
     <section>
       <div class="section-head">
         <button class="section-title" onclick={() => toggleSection('pages')} aria-expanded={!prefs.sections.pages}>
-          {t('shell.sidebar.sections.pages')}
+          {t('shell.sidebar.sections.recentPages')}
           <span class="caret" class:closed={prefs.sections.pages}><Icon name="chevron-down" size={11} stroke={2.4} /></span>
         </button>
         <button class="section-add" onclick={() => void store.create(null)} data-tip={t('shell.newPage')}><Icon name="plus" size={14} stroke={2} /></button>
       </div>
       {#if !prefs.sections.pages}
-        <div role="tree" aria-label={t('shell.sidebar.sections.pages')}>
-          {#each roots as p (p.id)}
-            <TreeItem page={p} />
+        <div role="tree" aria-label={t('shell.sidebar.sections.recentPages')}>
+          {#each recentPages as p (p.id)}
+            <div animate:flip={{ duration: 300 }}>
+              <TreeItem page={p} recent />
+            </div>
           {/each}
-          {#if roots.length < store.roots.length}<div {@attach lazyRoots.more}></div>{/if}
         </div>
-        {#if store.loaded && store.roots.length === 0}
+        {#if store.loaded && recentPages.length === 0}
           <button class="row-btn muted" onclick={() => void store.create(null)}>
             <span class="lead"><Icon name="plus" /></span>
             <span class="label">{t('shell.sidebar.addPage')}</span>
           </button>
         {/if}
-        <div
-          class="root-drop"
-          class:over={rootDrop}
-          role="presentation"
-          ondragover={onRootDragOver}
-          ondragleave={() => (rootDrop = false)}
-          ondrop={onRootDrop}
-        ></div>
       {/if}
     </section>
   </div>
+
+  <footer class="foot">
+    <div class="foot-left">
+      <button class="foot-btn" onclick={cycleTheme} data-tip={themeTip} data-tip-key={shortcuts.label('theme')} aria-label={themeTip}>
+        <Icon name={themeIcon} size={16} />
+      </button>
+      <button class="foot-btn" class:open={ui.settingsOpen} onclick={() => (ui.settingsOpen = true)} data-tip={t('common.views.settings')} aria-label={t('common.views.settings')}>
+        <Icon name="settings" size={16} />
+      </button>
+    </div>
+    <div class="foot-right">
+      <button
+        class="foot-btn trash"
+        class:open={ui.trashOpen}
+        class:armed={!!drag.id}
+        class:target={trashHover}
+        onclick={() => (ui.trashOpen = true)}
+        ondragover={onTrashDragOver}
+        ondragleave={() => (trashHover = false)}
+        ondrop={onTrashDrop}
+        data-tip={t('shell.titleBar.trashTip', { count: trashCount })}
+        aria-label={t('common.views.trash')}
+      >
+        <Icon name="trash" size={16} />
+        {#if trashCount}<span class="badge">{trashCount > 99 ? t('shell.titleBar.badgeOverflow', { max: 99 }) : fmt.number(trashCount)}</span>{/if}
+      </button>
+    </div>
+  </footer>
 
   <div
     class="resizer"
@@ -384,6 +385,9 @@
   }
   .brand :global(.logo) {
     flex: none;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-drag: none;
     --logo-hands: var(--bg-sidebar);
   }
   .head-actions {
@@ -437,8 +441,38 @@
   .scroll {
     flex: 1;
     overflow-y: auto;
+    overflow-y: overlay;
     overflow-x: hidden;
+    padding-top: 4px;
     padding-bottom: 8px;
+  }
+  .scroll::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .scroll::-webkit-scrollbar-button,
+  .scroll::-webkit-scrollbar-button:single-button,
+  .scroll::-webkit-scrollbar-button:vertical:decrement,
+  .scroll::-webkit-scrollbar-button:vertical:increment {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+    background: transparent !important;
+  }
+  .scroll::-webkit-scrollbar-track,
+  .scroll::-webkit-scrollbar-corner {
+    background: transparent !important;
+  }
+  .scroll::-webkit-scrollbar-thumb {
+    background-color: transparent;
+    border-radius: 6px;
+    transition: background-color 0.15s ease;
+  }
+  .sidebar:hover .scroll::-webkit-scrollbar-thumb {
+    background-color: var(--fill-3);
+  }
+  .sidebar:hover .scroll::-webkit-scrollbar-thumb:hover {
+    background-color: var(--text-4);
   }
   section + section {
     margin-top: 16px;
@@ -586,7 +620,18 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    margin-bottom: 16px;
+    padding-bottom: 12px;
+    margin-bottom: 0;
+    position: relative;
+    z-index: 2;
+    background: var(--bg-sidebar);
+    transition: box-shadow var(--dur-fast) var(--ease);
+  }
+  .views.scrolled {
+    box-shadow: 0 3px 3px -2px rgba(0, 0, 0, 0.08);
+  }
+  :global([data-theme='dark']) .views.scrolled {
+    box-shadow: 0 3px 3px -2px rgba(0, 0, 0, 0.35);
   }
   .tinted {
     color: var(--tint);
@@ -653,6 +698,69 @@
   }
 
   /* Resize grip: invisible until hovered, then a 2px rule. */
+  .foot {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    border-top: 1px solid var(--separator);
+  }
+  .foot-left,
+  .foot-right {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .foot-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--r-sm);
+    color: var(--text-3);
+    transition:
+      background-color var(--dur-fast) var(--ease),
+      color var(--dur-fast) var(--ease),
+      transform var(--dur-fast) var(--ease);
+  }
+  .foot-btn:hover {
+    background: var(--fill);
+    color: var(--text);
+  }
+  .foot-btn.open {
+    background: var(--fill-2);
+    color: var(--text);
+  }
+  .foot-btn.trash.armed {
+    background: var(--fill);
+    color: var(--text);
+  }
+  .foot-btn.trash.target {
+    background: color-mix(in srgb, var(--danger) 16%, transparent);
+    color: var(--danger);
+    transform: scale(1.12);
+  }
+  .badge {
+    position: absolute;
+    top: -1px;
+    right: -3px;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 4px;
+    border-radius: 7px;
+    background: var(--text-3);
+    color: var(--bg);
+    font-size: 9.5px;
+    font-weight: var(--fw-600);
+    line-height: 14px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    box-shadow: 0 0 0 1.5px var(--bg);
+    pointer-events: none;
+  }
   .resizer {
     position: absolute;
     top: 0;

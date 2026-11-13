@@ -1,0 +1,55 @@
+{
+  "inboxTitle": "Входящие",
+  "capture": {
+    "addedToInbox": "Добавлено во «Входящие»",
+    "noteSaved": "Заметка сохранена во «Входящие»",
+    "eventAdded": "Событие добавлено",
+    "kindLabel": "Тип записи",
+    "placeholder": {
+      "note": "Мысль — первая строка станет заголовком",
+      "todo": "Что нужно сделать?",
+      "event": "Что происходит?"
+    },
+    "hint": "Нажмите <kbd>{mod}</kbd><kbd>Shift</kbd><kbd>Space</kbd> в любом месте, чтобы записать мысль без переключения в приложение."
+  },
+  "dates": {
+    "today": "Сегодня",
+    "tomorrow": "Завтра",
+    "yesterday": "Вчера"
+  },
+  "newEvent": "Новое событие",
+  "untitledEvent": "Событие без названия",
+  "calendar": {
+    "today": "Сегодня",
+    "modeLabel": "Режим календаря",
+    "mode": {
+      "month": "Месяц",
+      "week": "Неделя"
+    },
+    "goToToday": "Перейти к сегодняшнему дню",
+    "previousMonth": "Предыдущий месяц",
+    "nextMonth": "Следующий месяц",
+    "previousWeek": "Предыдущая неделя",
+    "nextWeek": "Следующая неделя",
+    "nothingThisMonth": "В этом месяце ничего не запланировано",
+    "nothingThisWeek": "На этой неделе ничего не запланировано",
+    "events": {
+      "one": "{count} событие",
+      "few": "{count} события",
+      "many": "{count} событий",
+      "other": "{count} событий"
+    },
+    "allDay": "Весь день",
+    "selectedDay": "Выбранный день",
+    "eventsHeading": "События",
+    "pages": "Страницы",
+    "fromDatabases": "Из баз данных",
+    "import": "Импорт",
+    "importTip": "Импортировать файл .ics",
+    "importIcs": "Импортировать .ics",
+    "addClass": "Добавить событие",
+    "firstRunTitle": "Календарь пуст",
+    "firstRunText": "Импортируйте расписание из файла .ics или создайте новое событие."
+  }
+}
+

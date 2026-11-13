@@ -5,23 +5,18 @@
   import Icon from './Icon.svelte';
   import WindowControls from './WindowControls.svelte';
   import { isMac } from '../platform';
-  import { changeLook } from '../look-transition';
   import { drag, dragLater, endDrag, pageDragImage } from './TreeItem.svelte';
-  import { prefs, type Theme } from '../prefs.svelte';
+  import { prefs } from '../prefs.svelte';
   import { store } from '../store.svelte';
   import { ui } from '../ui.svelte';
   import { relativeWhen } from '../time';
   import { pageMenuItems } from '../page-actions';
-  import { planner } from '../planner.svelte';
-  import { cards } from '../cards.svelte';
-  import { library } from '../library.svelte';
   import { shortcuts } from '../shortcuts.svelte';
   import { databases } from '../databases.svelte';
-  import { cowork } from '../cowork.svelte';
   import { tabs } from '../tabs.svelte';
   import TabStrip from './TabStrip.svelte';
-  import { t, type MessageKey } from '../i18n';
-  import { fmt } from '../i18n/format';
+  import { ALL_PAGES_DB_ID } from '../types';
+  import { t } from '../i18n';
 
   let { words = 0, scrolled = false }: { words?: number; scrolled?: boolean } = $props();
 
@@ -32,26 +27,16 @@
   });
 
   const page = $derived(store.view === 'page' ? store.current : null);
-  /** The open page's live session, while it's on. */
-  const live = $derived(page && cowork.isLive(page.id) ? cowork.sessions[page.id] : undefined);
-  const liveRow = $derived(page && live ? cowork.liveFor(page.id) : undefined);
-  /** Whether the other person is here now. */
-  const together = $derived(!!live && live.people.some((p) => !p.me));
-  const deck = $derived(page ? cards.deck(page.id) : undefined);
   const VIEW_CRUMBS: Record<string, { label: string; icon: string }> = {
     home: { label: t('common.views.home'), icon: 'home' },
-    assignments: { label: t('common.views.assignments'), icon: 'assignment' },
     calendar: { label: t('common.views.calendar'), icon: 'calendar' },
     files: { label: t('common.views.files'), icon: 'files' },
-    cards: { label: t('common.views.flashcards'), icon: 'cards' },
-    friends: { label: t('common.views.friends'), icon: 'users' },
+    entries: { label: t('common.views.entries'), icon: 'table' },
   };
   const viewCrumb = $derived(
     store.view === 'tag'
       ? { label: `#${store.tag ?? ''}`, icon: 'tag' }
-      : store.view === 'course'
-        ? { label: planner.courseById.get(store.courseId ?? '')?.name || t('common.course'), icon: 'book' }
-        : VIEW_CRUMBS[store.view],
+      : VIEW_CRUMBS[store.view],
   );
   const crumbs = $derived.by(() => {
     if (!page) return [];
@@ -63,6 +48,7 @@
 
   // A page nobody has typed in yet reads "Created", not "Edited".
   const status = $derived.by(() => {
+    if (store.view === 'entries') return t('shell.rowCount', { count: databases.rowCount(ALL_PAGES_DB_ID) });
     if (!page) return '';
     if (page.kind === 'database') return t('shell.rowCount', { count: databases.rowCount(page.id) });
     const untouched = page.updatedAt - page.createdAt < 1500;
@@ -71,52 +57,6 @@
     if (when.kind === 'relative') return t(untouched ? 'shell.titleBar.created.relative' : 'shell.titleBar.edited.relative', { when: when.text });
     return t(untouched ? 'shell.titleBar.created.date' : 'shell.titleBar.edited.date', { date: when.text });
   });
-
-  // The live chip: how the session is going, and with whom. A sentence for each state, since other languages word them differently.
-  const LIVE_WITH = { here: 'shell.titleBar.live.with', paused: 'shell.titleBar.live.withPaused', away: 'shell.titleBar.live.withAway' } as const satisfies Record<string, MessageKey>;
-  /** No session row yet: "a friend". */
-  const LIVE_WITH_FRIEND = { here: 'shell.titleBar.live.withFriend', paused: 'shell.titleBar.live.withFriendPaused', away: 'shell.titleBar.live.withFriendAway' } as const satisfies Record<string, MessageKey>;
-  /** A row, but the other person is no longer a friend: "Your friend" (cowork.aboutOther). */
-  const LIVE_WITH_YOUR_FRIEND = { here: 'shell.titleBar.live.withYourFriend', paused: 'shell.titleBar.live.withYourFriendPaused', away: 'shell.titleBar.live.withYourFriendAway' } as const satisfies Record<string, MessageKey>;
-  const liveText = $derived.by(() => {
-    if (!live) return '';
-    if (live.status === 'offline') return t('shell.titleBar.live.offline');
-    if (live.status === 'connecting') return t('shell.titleBar.live.connecting');
-    const state = live.status === 'paused' ? 'paused' : together ? 'here' : 'away';
-    return liveRow ? cowork.aboutOther(liveRow, LIVE_WITH[state], LIVE_WITH_YOUR_FRIEND[state]) : t(LIVE_WITH_FRIEND[state]);
-  });
-
-  // App-wide buttons: appearance, Trash and Settings.
-  const themeIcon = $derived(prefs.theme === 'system' ? 'monitor' : prefs.theme === 'dark' ? 'moon' : 'sun');
-  const THEME_TIPS = { system: 'shell.titleBar.appearance.system', dark: 'shell.titleBar.appearance.dark', light: 'shell.titleBar.appearance.light' } as const satisfies Record<Theme, MessageKey>;
-  const themeTip = $derived(t(THEME_TIPS[prefs.theme] ?? THEME_TIPS.light));
-  function cycleTheme() {
-    changeLook(() => (prefs.theme = prefs.theme === 'system' ? 'light' : prefs.theme === 'light' ? 'dark' : 'system'));
-  }
-  const trashCount = $derived(
-    store.trash.length +
-      planner.assignments.filter((a) => a.deletedAt).length +
-      planner.events.filter((e) => e.deletedAt).length +
-      library.files.filter((f) => f.deletedAt).length,
-  );
-
-  // Drag a page from the sidebar onto Trash to delete it (with Undo, as
-  // from its menu). While a page is dragged, the button shows it's a target.
-  let trashHover = $state(false);
-  function onTrashDragOver(e: DragEvent) {
-    if (!drag.id) return;
-    e.preventDefault();
-    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-    trashHover = true;
-  }
-  function onTrashDrop(e: DragEvent) {
-    const id = drag.id;
-    trashHover = false;
-    if (!id) return;
-    e.preventDefault();
-    drag.id = null;
-    void store.trashPage(id);
-  }
 
   let moreOpen = $state(false);
   function openMore(e: MouseEvent) {
@@ -186,20 +126,9 @@
 
   {#if page}
     <div class="actions">
-      {#if live}
-        <button class="live-chip" class:offline={live.status === 'offline'} class:alone={(live.status === 'live' && !together) || live.status === 'paused'} onclick={() => (ui.liveSheet = page.id)} data-tip={t('shell.titleBar.live.tip')}>
-          <span class="live-dot"></span>
-          {liveText}
-        </button>
-      {/if}
       <span class="status" data-tauri-drag-region>
         {store.saving ? t('shell.titleBar.saving') : status}
       </span>
-      {#if deck}
-        <button class="btn small study" onclick={() => cards.study([deck.pageId], page.title || t('common.untitled'))} data-tip={t('shell.titleBar.studyTip', { count: deck.count })}>
-          <Icon name="cards" size={14} stroke={2} /> {t('shell.titleBar.study', { count: deck.due + deck.fresh })}
-        </button>
-      {/if}
       <button
         class="icon-btn"
         class:on={!!page.favorite}
@@ -217,27 +146,6 @@
   <div class="app-tools">
     <button class="icon-btn" class:on={split.open} onclick={() => split.toggle()} data-tip={split.open ? t('shell.closeSplitView') : t('shell.splitView')} data-tip-key={shortcuts.label('split')} aria-label={t('shell.splitView')} aria-pressed={split.open}>
       <Icon name="split" size={15} />
-    </button>
-    <button class="icon-btn" onclick={cycleTheme} data-tip={themeTip} data-tip-key={shortcuts.label('theme')} aria-label={themeTip}>
-      <Icon name={themeIcon} size={15} />
-    </button>
-    <button
-      class="icon-btn trash"
-      class:open={ui.trashOpen}
-      class:armed={!!drag.id}
-      class:target={trashHover}
-      onclick={() => (ui.trashOpen = true)}
-      ondragover={onTrashDragOver}
-      ondragleave={() => (trashHover = false)}
-      ondrop={onTrashDrop}
-      data-tip={t('shell.titleBar.trashTip', { count: trashCount })}
-      aria-label={t('common.views.trash')}
-    >
-      <Icon name="trash" />
-      {#if trashCount}<span class="badge">{trashCount > 99 ? t('shell.titleBar.badgeOverflow', { max: 99 }) : fmt.number(trashCount)}</span>{/if}
-    </button>
-    <button class="icon-btn" class:open={ui.settingsOpen} onclick={() => (ui.settingsOpen = true)} data-tip={t('common.views.settings')} aria-label={t('common.views.settings')}>
-      <Icon name="settings" />
     </button>
   </div>
   <span class="divider"></span>
@@ -408,42 +316,6 @@
     align-items: center;
     gap: 2px;
     margin-right: 4px;
-  }
-  /* The Trash count sits on the can's shoulder, like a Dock badge. */
-  .trash {
-    position: relative;
-    transition:
-      background-color var(--dur-fast) var(--ease),
-      color var(--dur-fast) var(--ease),
-      transform var(--dur-fast) var(--ease);
-  }
-  /* A page is being dragged: Trash is a place to drop it. */
-  .trash.armed {
-    background: var(--fill);
-    color: var(--text);
-  }
-  .trash.target {
-    background: color-mix(in srgb, var(--danger) 16%, transparent);
-    color: var(--danger);
-    transform: scale(1.12);
-  }
-  .badge {
-    position: absolute;
-    top: -1px;
-    right: -3px;
-    min-width: 14px;
-    height: 14px;
-    padding: 0 4px;
-    border-radius: 7px;
-    background: var(--text-3);
-    color: var(--bg);
-    font-size: 9.5px;
-    font-weight: var(--fw-600);
-    line-height: 14px;
-    text-align: center;
-    font-variant-numeric: tabular-nums;
-    box-shadow: 0 0 0 1.5px var(--bg);
-    pointer-events: none;
   }
   .divider {
     flex: none;

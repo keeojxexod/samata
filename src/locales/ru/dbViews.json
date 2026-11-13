@@ -1,0 +1,166 @@
+{
+  "today": "Сегодня",
+  "chooseDate": "Выбрать дату",
+  "nameIt": "Название",
+  "titleField": "Имя",
+  "board": {
+    "undoMove": "Перемещение в колонку «{column}» отменено",
+    "redoMove": "Перемещение в колонку «{column}» возвращено",
+    "undoMoveColumn": "Перемещение в колонку отменено",
+    "redoMoveColumn": "Перемещение в колонку возвращено",
+    "newColumn": "Новая колонка",
+    "newCardHere": "Новая карточка здесь",
+    "hideColumn": "Скрыть колонку",
+    "setupHint": "Выберите свойство для колонок (статус, выбор, предмет…).",
+    "chooseColumns": "Выбрать колонки",
+    "columnOptions": "Параметры колонки",
+    "newCardIn": "Новая карточка в «{column}»",
+    "newCard": "Новая карточка",
+    "showMore": {
+      "one": "Показать ещё (осталась {count})",
+      "few": "Показать ещё (осталось {count})",
+      "many": "Показать ещё (осталось {count})",
+      "other": "Показать ещё (осталось {count})"
+    },
+    "addColumn": "Добавить колонку",
+    "hiddenColumns": "Скрытые колонки",
+    "showAgain": "Показать снова"
+  },
+  "calendar": {
+    "setupHint": "Выберите свойство даты для отображения строк в календаре.",
+    "undated": {
+      "one": "{count} без даты",
+      "few": "{count} без даты",
+      "many": "{count} без даты",
+      "other": "{count} без даты"
+    },
+    "previousMonth": "Предыдущий месяц",
+    "nextMonth": "Следующий месяц",
+    "newRowOn": "Новая строка на {date}"
+  },
+  "chart": {
+    "setupHint": "Выберите, что считать: статус, выбор, предмет или дату по горизонтальной оси.",
+    "setUp": "Настроить диаграмму",
+    "settings": "Настройки диаграммы",
+    "summaryCount": "Строки · по «{groupBy}»",
+    "summarySum": "Сумма: {property} · по «{groupBy}»",
+    "summaryAverage": "Среднее: {property} · по «{groupBy}»",
+    "nameCount": "Строки по «{groupBy}»",
+    "nameSum": "Сумма: {property} по «{groupBy}»",
+    "nameAverage": "Среднее: {property} по «{groupBy}»",
+    "captionCount": {
+      "one": "{count} месяц · строк в месяц",
+      "few": "{count} месяца · строк в месяц",
+      "many": "{count} месяцев · строк в месяц",
+      "other": "{count} месяцев · строк в месяц"
+    },
+    "captionSum": {
+      "one": "{count} месяц · сумма {property} в месяц",
+      "few": "{count} месяца · сумма {property} в месяц",
+      "many": "{count} месяцев · сумма {property} в месяц",
+      "other": "{count} месяцев · сумма {property} в месяц"
+    },
+    "captionAverage": {
+      "one": "{count} месяц · среднее {property} в месяц",
+      "few": "{count} месяца · среднее {property} в месяц",
+      "many": "{count} месяцев · среднее {property} в месяц",
+      "other": "{count} месяцев · среднее {property} в месяц"
+    },
+    "empty": "Пока нечего отображать. Здесь появятся строки со значением свойства {property}.",
+    "otherSlice": {
+      "one": "Другое ({count})",
+      "few": "Другое ({count})",
+      "many": "Другое ({count})",
+      "other": "Другое ({count})"
+    },
+    "value": "{label}: {value}",
+    "barTip": {
+      "one": "{label}: {value} ({count} строка)",
+      "few": "{label}: {value} ({count} строки)",
+      "many": "{label}: {value} ({count} строк)",
+      "other": "{label}: {value} ({count} строк)"
+    },
+    "inAll": "всего"
+  },
+  "form": {
+    "answerRequired": "Пожалуйста, ответьте на этот вопрос",
+    "notANumber": "«{text}» не является числом",
+    "allPropertiesUsed": "Все свойства уже добавлены в форму",
+    "tagsPlaceholder": "Теги через запятую",
+    "answerPlaceholder": "Ваш ответ",
+    "titleLabel": "Название формы",
+    "introPlaceholder": "Пояснение для тех, кто заполняет форму (необязательно)",
+    "introLabel": "Введение",
+    "edit": "Редактировать форму",
+    "added": "Запись добавлена в «{database}»",
+    "addedTitle": "«{title}» добавлено в «{database}»",
+    "addAnother": "Отправить ещё",
+    "openIt": "Открыть запись",
+    "requiredMark": "обязательно",
+    "required": "Обязательное",
+    "moveUp": "Переместить выше",
+    "moveDown": "Переместить ниже",
+    "removeQuestion": "Удалить вопрос",
+    "noChoices": "Вариантов пока нет: добавьте их в настройках свойства.",
+    "noCourses": "Курсов пока нет.",
+    "pickDate": "Выбрать дату",
+    "linkTo": "Связать с «{database}»",
+    "linkToRows": "Связать со строками",
+    "file": "Файл",
+    "addFiles": "Добавить файлы",
+    "noQuestions": "В этой форме пока нет вопросов.",
+    "noQuestionsHint": "В этой форме пока нет вопросов. Нажмите «Редактировать форму», чтобы добавить их.",
+    "addQuestion": "Добавить вопрос",
+    "button": "Кнопка",
+    "submit": "Отправить",
+    "addsRowTo": "Добавляет строку в «{database}»"
+  },
+  "list": {
+    "addSubItem": "Добавить подзадачу",
+    "saveAsTemplate": "Сохранить как шаблон",
+    "hideSubItems": "Скрыть подзадачи",
+    "showSubItems": "Показать подзадачи",
+    "subItems": {
+      "one": "{count} подзадача",
+      "few": "{count} подзадачи",
+      "many": "{count} подзадач",
+      "other": "{count} подзадач"
+    }
+  },
+  "timeline": {
+    "setupHint": "Выберите свойство даты для отображения строк на таймлайне.",
+    "scale": "Масштаб",
+    "scales": {
+      "day": "Дни",
+      "week": "Недели",
+      "month": "Месяцы",
+      "quarter": "Кварталы"
+    },
+    "undated": {
+      "one": "{count} без даты: кликните на дорожку, чтобы назначить",
+      "few": "{count} без даты: кликните на дорожку, чтобы назначить",
+      "many": "{count} без даты: кликните на дорожку, чтобы назначить",
+      "other": "{count} без даты: кликните на дорожку, чтобы назначить"
+    },
+    "dayCell": "{weekday} {day}",
+    "weekCell": "{from}–{to}",
+    "quarter": "Q{quarter}",
+    "dateColumns": "{start} → {end}",
+    "span": {
+      "one": "{from} – {to} · {count} день",
+      "few": "{from} – {to} · {count} дня",
+      "many": "{from} – {to} · {count} дней",
+      "other": "{from} – {to} · {count} дней"
+    },
+    "bar": "{title}, {dates}",
+    "showOnTimeline": "Показать на таймлайне",
+    "noMatches": "Нет строк, соответствующих этому виду.",
+    "empty": "Строк пока нет. Нажмите «Создать», чтобы добавить запись на сегодня.",
+    "undoMove": "Перемещение дат отменено",
+    "redoMove": "Перемещение дат возвращено",
+    "undoResize": "Изменение дат отменено",
+    "redoResize": "Изменение дат возвращено",
+    "undoSchedule": "Планирование записи отменено",
+    "redoSchedule": "Планирование записи возвращено"
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "notesPage": "Страница заметок",
+  "createPage": "Создать страницу",
+  "details": "Подробности",
+  "color": "Цвет",
+  "renameMenu": "Переименовать…",
+  "created": {
+    "now": "Создано только что",
+    "relative": "Создано {when}",
+    "date": "Создано {date}"
+  },
+  "event": {
+    "label": "Событие",
+    "newLabel": "Новое событие",
+    "thisEvent": "Только это событие",
+    "allEvents": "Все события серии",
+    "editScope": "Область редактирования",
+    "allDay": "Весь день",
+    "starts": "Начало",
+    "ends": "Окончание",
+    "repeat": "Повтор",
+    "location": "Место",
+    "locationPlaceholder": "Добавить место",
+    "notes": "Заметки",
+    "notesPlaceholder": "Заметки о событии…",
+    "defaultTitle": "Новое событие",
+    "accentColor": "Цвет события"
+  },
+  "capture": {
+    "title": "Быстрая запись",
+    "footer": "Заметки сохраняются на страницу «Входящие»."
+  },
+  "backlinks": {
+    "linkedFrom": {
+      "one": "Связано с {count} страницей",
+      "few": "Связано с {count} страницами",
+      "many": "Связано с {count} страницами",
+      "other": "Связано с {count} страницами"
+    }
+  }
+}

@@ -177,7 +177,7 @@
             {#if picked.includes(o.id)}<Icon name="check" size={14} stroke={2.4} />{/if}
           </button>
           {#if allowCreate}
-            <button class="more" onclick={(e) => (editing = { id: o.id, anchor: e.currentTarget as Element })} aria-label={t('dbEdit.choices.editNamed', { name: o.name })} data-tip={t('dbEdit.choices.editTip')}>
+            <button class="more" onclick={(e) => { e.stopPropagation(); editing = { id: o.id, anchor: e.currentTarget as Element }; }} aria-label={t('dbEdit.choices.editNamed', { name: o.name })} data-tip={t('dbEdit.choices.editTip')}>
               <Icon name="more" size={14} />
             </button>
           {/if}
@@ -201,7 +201,7 @@
 </div>
 
 {#if editing && editOpt}
-  <Popover anchor={editing.anchor} side="right" width={232} onclose={() => (editing = null)} label={t('dbEdit.choices.edit')}>
+  <Popover anchor={editing.anchor} side="right" width={268} onclose={() => (editing = null)} label={t('dbEdit.choices.edit')}>
     <div class="edit">
       <input
         class="pop-input"
@@ -333,6 +333,6 @@
     flex-direction: column;
   }
   .swatches {
-    padding: 2px 8px 6px;
+    padding: 4px 6px 6px;
   }
 </style>

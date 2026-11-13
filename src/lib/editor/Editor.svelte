@@ -1,32 +1,42 @@
 <script lang="ts">
-  import { Editor, type JSONContent } from '@tiptap/core';
-  import { Selection } from '@tiptap/pm/state';
+  import { Editor, getSchema, generateJSON, type JSONContent } from '@tiptap/core';
+  import { Selection, TextSelection, NodeSelection } from '@tiptap/pm/state';
+  import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
   import { onMount } from 'svelte';
-  import { normalizeFileUrl } from '../api';
+  import * as Y from 'yjs';
+  import { api, normalizeFileUrl } from '../api';
   import { prefs } from '../prefs.svelte';
   import { store } from '../store.svelte';
   import { ui } from '../ui.svelte';
-  import type { Page, PagePatch } from '../types';
+  import type { Page, PagePatch, DbView } from '../types';
+  import { databases, VIEW_NAMES, createDefaultView } from '../databases.svelte';
+  import { shortId } from '../db/schema';
   import { blockMenuItems } from './blocks';
   import { buildExtensions } from './extensions';
   import { cowork, type Session } from '../cowork.svelte';
   import BubbleMenu from './BubbleMenu.svelte';
   import TableMenu from './TableMenu.svelte';
+  import { slashPluginKey, mentionPluginKey } from './suggestion.svelte';
   import { t } from '../i18n';
 
   let {
     page,
     onstats,
     onempty,
+    onfocusTitle,
   }: {
     page: Page;
     onstats?: (words: number) => void;
     /** Whether the page body is empty (told on start and as it changes). */
     onempty?: (empty: boolean) => void;
+    onfocusTitle?: () => void;
   } = $props();
 
   let host: HTMLDivElement;
   let editor = $state<Editor | null>(null);
+  let ydoc: Y.Doc | null = null;
+  let isRemoteSync = false;
+  let mounted = false;
 
   const SAVE_DELAY = 350;
   let dirty = false;
@@ -57,13 +67,27 @@
 
   function save() {
     clearTimeout(timer);
-    if (!dirty || !editor || editor.isDestroyed) return;
+    if (!dirty || !editor || editor.isDestroyed || isRemoteSync || !mounted) return;
     dirty = false;
-    const patch: PagePatch = { content: JSON.stringify(editor.getJSON()) };
+    const json = editor.getJSON();
+    const newContent = JSON.stringify(json);
+    if (newContent === page.content) return;
+    const patch: PagePatch = { content: newContent };
     // Formatting, moving blocks and ticking boxes don't change the words.
     const text = editor.getText({ blockSeparator: '\n' });
     if (text !== savedText) patch.text = savedText = text;
     store.update(page.id, patch, { immediate: true });
+    page.content = newContent;
+    if (ydoc) {
+      try {
+        const update = Y.encodeStateAsUpdate(ydoc);
+        api.savePageYjs(page.id, update).catch((e) => {
+          console.warn('Failed to save Yjs state', e);
+        });
+      } catch (e) {
+        console.warn('Failed to encode Yjs state', e);
+      }
+    }
   }
 
   function stats() {
@@ -78,7 +102,19 @@
   function focusAt(where: 'start' | 'end') {
     if (!editor || editor.isDestroyed) return;
     const { state, view } = editor;
-    view.dispatch(state.tr.setSelection(where === 'start' ? Selection.atStart(state.doc) : Selection.atEnd(state.doc)).scrollIntoView());
+    let sel: Selection;
+    if (where === 'start') {
+      let at: number | null = null;
+      state.doc.descendants((node, pos) => {
+        if (at !== null) return false;
+        if (node.isTextblock) at = pos + 1;
+        return true;
+      });
+      sel = at !== null ? TextSelection.create(state.doc, at) : Selection.atStart(state.doc);
+    } else {
+      sel = Selection.atEnd(state.doc);
+    }
+    view.dispatch(state.tr.setSelection(sel).scrollIntoView());
     view.focus();
   }
 
@@ -106,7 +142,8 @@
   /** Puts a database (made from the page's starter row) into the page. */
   export function insertDatabase(id: string) {
     if (!editor || editor.isDestroyed) return;
-    editor.chain().focus('end').insertContent([{ type: 'databaseBlock', attrs: { id } }, { type: 'paragraph' }]).run();
+    const initialView = createDefaultView(id);
+    editor.chain().focus('end').insertContent([{ type: 'databaseBlock', attrs: { id, view: initialView.id, views: [initialView] } }, { type: 'paragraph' }]).run();
   }
 
   onMount(() => {
@@ -114,10 +151,11 @@
     let session: Session | null = null;
     let unwatch: (() => void) | null = null;
     let gone = false;
+    const doc = new Y.Doc();
+    ydoc = doc;
 
     /** Builds the editor: on the shared document for a shared page, else on the stored body. */
     function mount() {
-      const { content, legacy } = session ? { content: undefined, legacy: false } : parseContent(page.content);
       const handle = {
         onMenu: (target: Parameters<typeof blockMenuItems>[1], anchor: HTMLElement) => {
           const rect = anchor.getBoundingClientRect();
@@ -126,9 +164,9 @@
       };
       const made = new Editor({
         element: host,
-        content,
         extensions: buildExtensions(
           handle,
+          doc,
           session
             ? { doc: session.doc, provider: { awareness: session.awareness }, user: session.user, friendColor: () => session?.people.find((p) => !p.me)?.color, awake: (id) => !!session?.isAwake(id) }
             : undefined,
@@ -139,10 +177,37 @@
             spellcheck: String(prefs.spellcheck),
             'aria-label': t('editor.pageContent'),
           },
+          handleKeyDown(view, event) {
+            if (
+              event.defaultPrevented ||
+              ui.hasOverlay() ||
+              slashPluginKey.getState(view.state)?.active ||
+              mentionPluginKey.getState(view.state)?.active
+            ) {
+              return false;
+            }
+            if (event.key === 'ArrowUp' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
+              const { selection } = view.state;
+              if (selection.empty) {
+                const startPos = Selection.atStart(view.state.doc).from;
+                const isAtDocStart = selection.from <= startPos;
+                const isFirstBlockStart = selection.$from.depth <= 1 && selection.$from.index(0) === 0 && selection.$from.parentOffset === 0;
+                if (isAtDocStart || isFirstBlockStart) {
+                  if (onfocusTitle) {
+                    event.preventDefault();
+                    onfocusTitle();
+                    return true;
+                  }
+                }
+              }
+            }
+            return false;
+          },
         },
         // A shared page renders its document while the editor is still being made.
         onUpdate: ({ editor: e }) => {
           onempty?.(e.isEmpty);
+          if (!mounted || isRemoteSync) return;
           dirty = true;
           clearTimeout(timer);
           timer = setTimeout(() => {
@@ -153,13 +218,54 @@
       });
       ed = made;
       editor = made;
+      savedText = made.getText({ blockSeparator: '\n' });
+      if (made.state.selection instanceof NodeSelection) {
+        let textPos: number | null = null;
+        made.state.doc.descendants((node, pos) => {
+          if (textPos !== null) return false;
+          if (node.isTextblock) {
+            textPos = pos + 1;
+            return false;
+          }
+          return true;
+        });
+        if (textPos !== null) {
+          made.view.dispatch(made.state.tr.setSelection(TextSelection.create(made.state.doc, textPos)));
+        } else {
+          const end = made.state.doc.content.size;
+          const tr = made.state.tr.insert(end, made.state.schema.nodes.paragraph.create());
+          tr.setSelection(TextSelection.create(tr.doc, end + 1));
+          made.view.dispatch(tr);
+        }
+      }
       if (import.meta.env.DEV) (window as any).__editor = made;
       onempty?.(made.isEmpty);
       stats();
-      if (legacy) {
-        // Convert seeded HTML into stored JSON right away.
-        dirty = true;
-        save();
+      queueMicrotask(() => {
+        if (!gone) mounted = true;
+      });
+    }
+
+    function seedFromContent() {
+      if (doc.getXmlFragment('default').length === 0) {
+        const { content, legacy } = parseContent(page.content);
+        if (content) {
+          try {
+            const ext = buildExtensions({ onMenu: () => {} });
+            const schema = getSchema(ext);
+            let json: JSONContent;
+            if (legacy && typeof content === 'string') {
+              json = generateJSON(content, ext);
+            } else if (typeof content === 'object') {
+              json = content;
+            } else {
+              json = { type: 'doc', content: [{ type: 'paragraph' }] };
+            }
+            prosemirrorJSONToYXmlFragment(schema, json, doc.getXmlFragment('default'));
+          } catch (err) {
+            console.warn('Failed to seed Yjs state from content', err);
+          }
+        }
       }
     }
 
@@ -174,26 +280,94 @@
         },
         (e) => ui.error(e),
       );
-    } else mount();
+    } else {
+      void api.getPageYjs(page.id).then(
+        (buf) => {
+          if (gone) return;
+          if (buf && buf.byteLength > 0) {
+            try {
+              Y.applyUpdate(doc, new Uint8Array(buf));
+            } catch (err) {
+              console.warn('Failed to apply stored Yjs state', err);
+            }
+          }
+          seedFromContent();
+          mount();
+        },
+        () => {
+          if (!gone) {
+            seedFromContent();
+            mount();
+          }
+        },
+      );
+    }
+
+    const onSyncApplied = async (e: Event) => {
+      const detail = (e as CustomEvent<{ changes?: { kind: string; id: string }[] }>).detail;
+      const touchedThisPage = !detail?.changes || detail.changes.some((c) => c.kind === 'page' && c.id === page.id);
+      if (touchedThisPage && !gone) {
+        try {
+          const buf = await api.getPageYjs(page.id);
+          if (buf && buf.byteLength > 0) {
+            const wasDirty = dirty;
+            isRemoteSync = true;
+            try {
+              Y.applyUpdate(doc, new Uint8Array(buf), 'sync');
+            } finally {
+              if (!wasDirty) {
+                dirty = false;
+                clearTimeout(timer);
+              }
+              queueMicrotask(() => {
+                isRemoteSync = false;
+              });
+            }
+          }
+        } catch (err) {
+          console.warn('Failed to apply sync update to open editor', err);
+        }
+      }
+    };
+    window.addEventListener('td:sync-applied', onSyncApplied);
 
     const flushOnHide = () => document.visibilityState === 'hidden' && save();
     document.addEventListener('visibilitychange', flushOnHide);
     window.addEventListener('td:flush', save);
-    // Quick Capture adding a to-do to this page while it's open.
+    // Quick Capture adding a to-do or page link to this page while it's open.
     const appendTodo = (e: Event) => {
       const { pageId, text } = (e as CustomEvent<{ pageId: string; text: string }>).detail;
       if (pageId !== page.id || !ed || ed.isDestroyed) return;
       const item = { type: 'taskItem', attrs: { checked: false }, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] };
       ed.chain().insertContentAt(ed.state.doc.content.size, { type: 'taskList', content: [item] }).run();
     };
+    const appendPageLink = (e: Event) => {
+      const { pageId, targetId } = (e as CustomEvent<{ pageId: string; targetId: string }>).detail;
+      if (pageId !== page.id || !ed || ed.isDestroyed) return;
+      // If the editor only has an empty trailing paragraph, replace or remove it before inserting
+      const doc = ed.state.doc;
+      const lastChild = doc.lastChild;
+      if (lastChild?.type.name === 'paragraph' && lastChild.content.size === 0) {
+        const from = doc.content.size - lastChild.nodeSize;
+        const to = doc.content.size;
+        ed.chain().focus().deleteRange({ from, to }).insertContentAt(from, { type: 'pageLink', attrs: { id: targetId } }).run();
+      } else {
+        ed.chain().insertContentAt(doc.content.size, { type: 'pageLink', attrs: { id: targetId } }).run();
+      }
+    };
     window.addEventListener('td:append-todo', appendTodo);
+    window.addEventListener('td:append-page-link', appendPageLink);
     return () => {
       gone = true;
+      window.removeEventListener('td:sync-applied', onSyncApplied);
       document.removeEventListener('visibilitychange', flushOnHide);
       window.removeEventListener('td:flush', save);
       window.removeEventListener('td:append-todo', appendTodo);
+      window.removeEventListener('td:append-page-link', appendPageLink);
       save();
       ed?.destroy();
+      doc.destroy();
+      ydoc = null;
       unwatch?.();
       if (session) cowork.release(page.id);
     };

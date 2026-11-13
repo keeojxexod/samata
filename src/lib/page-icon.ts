@@ -15,6 +15,10 @@ export type ParsedIcon = { kind: 'emoji'; text: string } | { kind: 'icon'; def: 
 /** What a stored icon is, or null for none (or a line icon this version doesn't know). */
 export function parseIcon(value: string | null | undefined): ParsedIcon | null {
   if (!value) return null;
+  if (value === 'table' || value === 'database') {
+    const def = BY_NAME.get(value);
+    if (def) return { kind: 'icon', def, color: null };
+  }
   if (!value.startsWith('icon:')) return { kind: 'emoji', text: value };
   const [, name, color] = value.split(':');
   const def = BY_NAME.get(name);
@@ -24,7 +28,7 @@ export function parseIcon(value: string | null | undefined): ParsedIcon | null {
 export const lineIcon = (name: string, color?: string | null) => (color ? `icon:${name}:${color}` : `icon:${name}`);
 
 /** The icon as text, where only text fits (calendar chips, window titles): an emoji, or nothing. */
-export const iconText = (value: string | null | undefined) => (value && !value.startsWith('icon:') ? value : '');
+export const iconText = (value: string | null | undefined) => (value && !value.startsWith('icon:') && value !== 'table' && value !== 'database' ? value : '');
 
 /** Colours a line icon can take (none means it follows the text). */
 export type IconColor = Exclude<ColorKey, 'gray'>;

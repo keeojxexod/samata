@@ -15,7 +15,7 @@
   import { t, type TextKey } from '../i18n';
   type Label = TextKey;
 
-  let { dbId, view, onclose, onswitch }: { dbId: string; view: DbView; onclose: () => void; onswitch: (viewId: string) => void } = $props();
+  let { dbId, view, totalViews, onclose, onswitch }: { dbId: string; view: DbView; totalViews?: number; onclose: () => void; onswitch: (viewId: string) => void } = $props();
 
   const LAYOUTS: { type: ViewType; icon: string; hint: Label }[] = [
     { type: 'table', icon: 'table', hint: 'dbTable.layoutHint.table' },
@@ -28,7 +28,7 @@
     { type: 'form', icon: 'form', hint: 'dbTable.layoutHint.form' },
   ];
 
-  const allProps = $derived(databases.props(dbId));
+  const allProps = $derived(databases.viewProps(dbId));
   const subs = $derived(databases.subItems(dbId));
   const templates = $derived(databases.templatesOf(dbId));
   const c = $derived(view.config);
@@ -205,6 +205,12 @@
       </select>
     </div>
   {/if}
+  {#if view.type === 'table' || view.type === 'board' || view.type === 'gallery' || view.type === 'list'}
+    <div class="pop-row">
+      <span class="label">{t('dbTable.view.openInSidePanel')}</span>
+      <Switch on={!!c.openInSidePanel} label={t('dbTable.view.openInSidePanel')} onchange={() => set({ openInSidePanel: !c.openInSidePanel })} />
+    </div>
+  {/if}
   {#if view.type === 'table'}
     <div class="pop-row">
       <span class="label">{t('dbTable.view.wrap')}</span>
@@ -215,9 +221,9 @@
   {#if view.type !== 'chart' && view.type !== 'form' && view.type !== 'timeline'}
     <div class="pop-head">
       <span>{view.type === 'table' ? t('dbTable.view.columns') : t('dbTable.view.onEachCard')}</span>
-      {#if cards && c.shown}<button class="link" onclick={() => set({ shown: undefined })}>{t('dbTable.view.automatic')}</button>{/if}
+      {#if cards && view.type !== 'list' && c.shown}<button class="link" onclick={() => set({ shown: undefined })}>{t('dbTable.view.automatic')}</button>{/if}
     </div>
-    {#if cards && !c.shown}<p class="note">{t('dbTable.view.automaticNote')}</p>{/if}
+    {#if cards && view.type !== 'list' && !c.shown}<p class="note">{t('dbTable.view.automaticNote')}</p>{/if}
     {#each allProps as p (p.id)}
       {#if p.type !== 'title'}
         <button class="pop-item" onclick={() => toggle(p.id)}>
@@ -251,7 +257,7 @@
   </button>
   <button
     class="pop-item danger"
-    disabled={databases.views(dbId).length < 2}
+    disabled={(totalViews ?? databases.views(dbId).length) < 2}
     onclick={() => {
       void databases.deleteView(dbId, view.id);
       onclose();

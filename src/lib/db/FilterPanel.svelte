@@ -4,11 +4,12 @@
    * before"…) and a value. Rows must pass all of them, or any.
    */
   import Icon from '../components/Icon.svelte';
+  import PageIcon from '../components/PageIcon.svelte';
   import Segmented from '../ui/Segmented.svelte';
   import { databases } from '../databases.svelte';
   import { store } from '../store.svelte';
   import { tags } from '../tags.svelte';
-  import { OPS, RELATIVE_DAYS } from './query';
+  import { OPS, RELATIVE_DAYS, BACKLINKS_TO_CURRENT_PROP } from './query';
   import { shortId, typeInfo } from './schema';
   import { t } from '../i18n';
   import Rich from '../i18n/Rich.svelte';
@@ -18,6 +19,8 @@
 
   const rules = $derived(view.config.filters ?? []);
   const allProps = $derived(databases.props(dbId).filter((p) => p.type !== 'button'));
+
+  let search = $state<Record<string, string>>({});
 
   function save(next: FilterRule[]) {
     databases.updateView(dbId, view.id, { filters: next });
@@ -32,11 +35,19 @@
   }
 
   function setProp(rule: FilterRule, propId: string) {
+    if (propId === BACKLINKS_TO_CURRENT_PROP) {
+      patch(rule.id, { prop: propId, op: 'isCurrent', value: undefined });
+      return;
+    }
     const p = databases.prop(dbId, propId);
     patch(rule.id, { prop: propId, op: opsFor(p)[0]?.op ?? 'isNotEmpty', value: undefined });
   }
 
   function add(propId?: string) {
+    if (propId === BACKLINKS_TO_CURRENT_PROP) {
+      save([...rules, { id: shortId(), prop: BACKLINKS_TO_CURRENT_PROP, op: 'isCurrent' }]);
+      return;
+    }
     const p = (propId ? databases.prop(dbId, propId) : undefined) ?? allProps[0];
     if (!p) return;
     save([...rules, { id: shortId(), prop: p.id, op: opsFor(p)[0]?.op ?? 'isNotEmpty' }]);
@@ -51,27 +62,60 @@
     return databases.groupsFor(p);
   }
 
+  function relationCandidates(p: Property, filterQuery = ''): { key: string; label: string; icon?: string }[] {
+    const target = p.config.database;
+    if (!target) return [];
+    const rows = databases.rowsOf(target);
+    const q = filterQuery.trim().toLowerCase();
+    const results: { key: string; label: string; icon?: string }[] = [];
+    for (const r of rows) {
+      const page = store.byId.get(r.id);
+      const title = page?.title || t('common.untitled');
+      if (!q || title.toLowerCase().includes(q)) {
+        results.push({ key: r.id, label: title, icon: page?.icon });
+        if (results.length >= 80) break;
+      }
+    }
+    return results;
+  }
+
+  function selectedKeys(rule: FilterRule): string[] {
+    return Array.isArray(rule.value) ? (rule.value as string[]) : typeof rule.value === 'string' && rule.value ? [rule.value] : [];
+  }
+
   function toggleChoice(rule: FilterRule, key: string) {
-    const cur = Array.isArray(rule.value) ? (rule.value as string[]) : [];
-    patch(rule.id, { value: cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key] });
+    const cur = selectedKeys(rule);
+    const next = cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key];
+    patch(rule.id, { value: next.length ? next : undefined });
   }
 </script>
 
 <div class="filters">
   {#each rules as rule, i (rule.id)}
-    {@const p = databases.prop(dbId, rule.prop)}
-    {@const info = opsFor(p).find((o) => o.op === rule.op)}
-    <div class="rule">
-      <span class="lead">{i === 0 ? t('dbEdit.filter.where') : (view.config.match ?? 'all') === 'all' ? t('dbEdit.filter.and') : t('dbEdit.filter.or')}</span>
-      <select class="pop-input" value={rule.prop} onchange={(e) => setProp(rule, (e.currentTarget as HTMLSelectElement).value)} aria-label={t('dbEdit.filter.property')}>
-        {#if !p}<option value={rule.prop} disabled>{t('dbEdit.filter.deletedProperty')}</option>{/if}
-        {#each allProps as q (q.id)}<option value={q.id}>{q.name || typeInfo(q.type).label}</option>{/each}
-      </select>
-      <select class="pop-input op" value={rule.op} onchange={(e) => patch(rule.id, { op: (e.currentTarget as HTMLSelectElement).value })} aria-label={t('dbEdit.filter.test')}>
-        {#each opsFor(p) as o (o.op)}<option value={o.op}>{o.label}</option>{/each}
-      </select>
-      <button class="icon-btn small" onclick={() => save(rules.filter((r) => r.id !== rule.id))} aria-label={t('dbEdit.filter.remove')} data-tip={t('common.actions.remove')}><Icon name="x" size={13} /></button>
-    </div>
+    {#if rule.prop === BACKLINKS_TO_CURRENT_PROP}
+      <div class="rule">
+        <span class="lead">{i === 0 ? t('dbEdit.filter.where') : (view.config.match ?? 'all') === 'all' ? t('dbEdit.filter.and') : t('dbEdit.filter.or')}</span>
+        <select class="pop-input" value={rule.prop} onchange={(e) => setProp(rule, (e.currentTarget as HTMLSelectElement).value)} aria-label={t('dbEdit.filter.property')}>
+          <option value={BACKLINKS_TO_CURRENT_PROP}>{t('database.filter.backlinksToCurrent')}</option>
+          {#each allProps as q (q.id)}<option value={q.id}>{q.name || typeInfo(q.type).label}</option>{/each}
+        </select>
+        <button class="icon-btn small" onclick={() => save(rules.filter((r) => r.id !== rule.id))} aria-label={t('dbEdit.filter.remove')} data-tip={t('common.actions.remove')}><Icon name="x" size={13} /></button>
+      </div>
+    {:else}
+      {@const p = databases.prop(dbId, rule.prop)}
+      {@const info = opsFor(p).find((o) => o.op === rule.op)}
+      <div class="rule">
+        <span class="lead">{i === 0 ? t('dbEdit.filter.where') : (view.config.match ?? 'all') === 'all' ? t('dbEdit.filter.and') : t('dbEdit.filter.or')}</span>
+        <select class="pop-input" value={rule.prop} onchange={(e) => setProp(rule, (e.currentTarget as HTMLSelectElement).value)} aria-label={t('dbEdit.filter.property')}>
+          {#if !p}<option value={rule.prop} disabled>{t('dbEdit.filter.deletedProperty')}</option>{/if}
+          <option value={BACKLINKS_TO_CURRENT_PROP}>{t('database.filter.backlinksToCurrent')}</option>
+          {#each allProps as q (q.id)}<option value={q.id}>{q.name || typeInfo(q.type).label}</option>{/each}
+        </select>
+        <select class="pop-input op" value={rule.op} onchange={(e) => patch(rule.id, { op: (e.currentTarget as HTMLSelectElement).value })} aria-label={t('dbEdit.filter.test')}>
+          {#each opsFor(p) as o (o.op)}<option value={o.op}>{o.label}</option>{/each}
+        </select>
+        <button class="icon-btn small" onclick={() => save(rules.filter((r) => r.id !== rule.id))} aria-label={t('dbEdit.filter.remove')} data-tip={t('common.actions.remove')}><Icon name="x" size={13} /></button>
+      </div>
     {#if p && info && info.input !== 'none'}
       <div class="value">
         {#if info.input === 'text'}
@@ -103,18 +147,66 @@
             {/if}
           </div>
         {:else if info.input === 'options'}
-          <div class="choices">
-            {#each choices(p) as c (c.key)}
-              {@const on = Array.isArray(rule.value) && (rule.value as string[]).includes(c.key)}
-              <button class="pill choice" class:on style:--pill={c.color} onclick={() => toggleChoice(rule, c.key)} aria-pressed={on}>
-                {#if on}<Icon name="check" size={11} stroke={2.6} />{/if}<span>{c.label}</span>
-              </button>
-            {:else}
-              <span class="none">{t('dbEdit.filter.nothingToChoose')}</span>
-            {/each}
-          </div>
+          {#if p.type === 'relation'}
+            {@const selected = selectedKeys(rule)}
+            {@const q = search[rule.id] ?? ''}
+            {@const candidates = relationCandidates(p, q)}
+            <div class="rel-filter">
+              {#if selected.length > 0}
+                <div class="selected-pills">
+                  {#each selected as key (key)}
+                    {@const page = store.byId.get(key)}
+                    <button class="pill choice on" onclick={() => toggleChoice(rule, key)} title={t('common.actions.remove')}>
+                      {#if page?.icon}<span class="emoji small"><PageIcon icon={page.icon} /></span>{:else}<Icon name="page" size={12} />{/if}
+                      <span class="pill-label">{page?.title || t('common.untitled')}</span>
+                      <span class="remove-x"><Icon name="x" size={10} stroke={2.5} /></span>
+                    </button>
+                  {/each}
+                </div>
+              {/if}
+              <div class="rel-search-box">
+                <span class="search-ico"><Icon name="search" size={12} /></span>
+                <input
+                  class="pop-input rel-search-input"
+                  value={q}
+                  placeholder={t('common.actions.search')}
+                  oninput={(e) => (search[rule.id] = (e.currentTarget as HTMLInputElement).value)}
+                  aria-label={t('common.actions.search')}
+                />
+                {#if q}
+                  <button class="icon-btn small clear-btn" onclick={() => (search[rule.id] = '')} aria-label={t('common.actions.clear')}>
+                    <Icon name="x" size={11} />
+                  </button>
+                {/if}
+              </div>
+              <div class="rel-list">
+                {#each candidates as c (c.key)}
+                  {@const on = selected.includes(c.key)}
+                  <button class="rel-item" class:on onclick={() => toggleChoice(rule, c.key)} aria-pressed={on}>
+                    {#if c.icon}<span class="emoji small"><PageIcon icon={c.icon} /></span>{:else}<Icon name="page" size={13} />{/if}
+                    <span class="grow truncate">{c.label}</span>
+                    {#if on}<span class="check-mark"><Icon name="check" size={12} stroke={2.6} /></span>{/if}
+                  </button>
+                {:else}
+                  <span class="none">{q ? t('dbEdit.relation.noMatches') : t('dbEdit.filter.nothingToChoose')}</span>
+                {/each}
+              </div>
+            </div>
+          {:else}
+            <div class="choices">
+              {#each choices(p) as c (c.key)}
+                {@const on = Array.isArray(rule.value) && (rule.value as string[]).includes(c.key)}
+                <button class="pill choice" class:on style:--pill={c.color} onclick={() => toggleChoice(rule, c.key)} aria-pressed={on}>
+                  {#if on}<Icon name="check" size={11} stroke={2.6} />{/if}<span>{c.label}</span>
+                </button>
+              {:else}
+                <span class="none">{t('dbEdit.filter.nothingToChoose')}</span>
+              {/each}
+            </div>
+          {/if}
         {/if}
       </div>
+    {/if}
     {/if}
   {:else}
     <p class="empty">{t('dbEdit.filter.empty')}</p>
@@ -211,11 +303,109 @@
   }
   .foot {
     display: flex;
-    align-items: center;
+    flex-direction: column;
     gap: 8px;
   }
   .add {
     flex: 1;
     color: var(--text-2);
+  }
+  .rel-filter {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+  }
+  .selected-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    max-height: 80px;
+    overflow-y: auto;
+  }
+  .pill-label {
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .remove-x {
+    display: inline-flex;
+    align-items: center;
+    opacity: 0.6;
+    margin-left: 2px;
+  }
+  .pill.choice:hover .remove-x {
+    opacity: 1;
+  }
+  .rel-search-box {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+  }
+  .search-ico {
+    position: absolute;
+    left: 8px;
+    display: grid;
+    place-items: center;
+    color: var(--text-3);
+    pointer-events: none;
+  }
+  .rel-search-input {
+    width: 100%;
+    height: 26px;
+    padding-left: 26px;
+    padding-right: 24px;
+    font-size: var(--fs-ui);
+  }
+  .clear-btn {
+    position: absolute;
+    right: 2px;
+    width: 22px;
+    height: 22px;
+    color: var(--text-3);
+  }
+  .rel-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 160px;
+    overflow-y: auto;
+    padding: 2px 0;
+    border: 1px solid var(--border-subtle, var(--fill-2));
+    border-radius: var(--r-sm, 6px);
+    background: var(--bg-1, var(--bg));
+  }
+  .rel-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 4px 8px;
+    border-radius: var(--r-xs, 4px);
+    font-size: var(--fs-ui);
+    color: var(--text);
+    text-align: left;
+    background: none;
+    cursor: pointer;
+    transition: background var(--dur-fast) var(--ease);
+  }
+  .rel-item:hover {
+    background: var(--fill-2);
+  }
+  .rel-item.on {
+    background: var(--fill-1);
+    font-weight: var(--fw-500);
+  }
+  .check-mark {
+    display: grid;
+    place-items: center;
+    color: var(--accent);
+  }
+  .truncate {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 </style>

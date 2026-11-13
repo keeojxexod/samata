@@ -2,15 +2,13 @@
   import PageIcon from '../components/PageIcon.svelte';
   import { onMount } from 'svelte';
   import Icon from '../components/Icon.svelte';
-  import AssignmentRow from '../ui/AssignmentRow.svelte';
   import CaptureBox from '../ui/CaptureBox.svelte';
   import EmptyState from '../ui/EmptyState.svelte';
   import EventRow from '../ui/EventRow.svelte';
-  import SetupCard from '../ui/SetupCard.svelte';
   import FileTile from '../ui/FileTile.svelte';
   import { itemsByDay } from '../calendar.svelte';
   import { clock } from '../clock.svelte';
-  import { addDays, dueState, parseDate } from '../dates';
+  import { parseDate } from '../dates';
   import { library } from '../library.svelte';
   import { planner } from '../planner.svelte';
   import { prefs } from '../prefs.svelte';
@@ -18,7 +16,6 @@
   import { tags } from '../tags.svelte';
   import { relativeTime, formatBytes } from '../time';
   import { todos } from '../todos.svelte';
-  import { cards } from '../cards.svelte';
   import { Progressive, takeGrouped } from '../progressive.svelte';
   import type { PageMeta, Todo } from '../types';
   import { t } from '../i18n';
@@ -39,14 +36,6 @@
 
   const today = $derived(itemsByDay(clock.today, clock.today).get(clock.today));
   const todayEvents = $derived(today ? [...today.allDay, ...today.timed] : []);
-
-  /** Overdue and due within a week, soonest first. */
-  const due = $derived(
-    planner.live
-      .filter((a) => a.status !== 'done' && a.dueDate && a.dueDate <= addDays(clock.today, 7))
-      .slice(0, 6),
-  );
-  const overdue = $derived(due.filter((a) => dueState(a, clock.today, clock.time) === 'overdue').length);
 
   /** To-dos grouped by the page they're written in. */
   const todoGroups = $derived.by(() => {
@@ -82,9 +71,7 @@
   const summary = $derived.by(() => {
     const parts: string[] = [];
     parts.push(t('planner.home.eventsToday', { count: todayEvents.length }));
-    if (due.length) parts.push(overdue ? t('planner.home.dueThisWeekOverdue', { count: due.length, overdue }) : t('planner.dueThisWeek', { count: due.length }));
     if (openTodos) parts.push(t('planner.home.todos', { count: openTodos }));
-    if (cards.dueCount) parts.push(t('planner.home.flashcardsToStudy', { count: cards.dueCount }));
     return parts.join(' · ');
   });
 </script>
@@ -97,8 +84,6 @@
       <p class="view-sub">{summary}</p>
     </div>
   </header>
-
-  <SetupCard />
 
   <div class="group capture-card">
     <CaptureBox inline onsaved={() => void todos.load()} />
@@ -119,22 +104,6 @@
           </div>
         {:else}
           <div class="group"><EmptyState compact icon="calendar" title={t('planner.home.freeDay')} text={t('planner.home.freeDayText')} /></div>
-        {/if}
-      </section>
-
-      <section>
-        <h2 class="group-title">
-          <span>{t('planner.home.dueSoon')}</span>
-          <button class="see-all" onclick={() => store.go('assignments')}>{t('common.views.assignments')} <Icon name="chevron-right" size={12} stroke={2.2} /></button>
-        </h2>
-        {#if due.length}
-          <div class="group">
-            {#each due as a (a.id)}
-              <AssignmentRow {a} />
-            {/each}
-          </div>
-        {:else}
-          <div class="group"><EmptyState compact icon="assignment" title={t('planner.home.nothingDue')} text={t('planner.home.nothingDueText')} /></div>
         {/if}
       </section>
 

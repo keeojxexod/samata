@@ -69,6 +69,8 @@
   "calculate": "Calcular",
   "header": {
     "openFullPage": "Abrir como página completa",
+    "hideDetails": "Ocultar detalles",
+    "showDetails": "Mostrar detalles",
     "changeIcon": "Cambiar icono",
     "addIcon": "Añadir icono",
     "addDescription": "Añadir una descripción"
@@ -166,6 +168,7 @@
     "cardPicture": "Imagen de la tarjeta",
     "noPicture": "Ninguna",
     "firstImage": "Primera imagen de la página",
+    "openInSidePanel": "Ver en panel lateral",
     "wrap": "Ajustar texto largo",
     "columns": "Columnas",
     "onEachCard": "En cada tarjeta",

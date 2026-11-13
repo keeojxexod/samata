@@ -472,7 +472,7 @@
 .round,
 .round::before,
 .round::after {
-  corner-shape: round;
+  corner-shape: round !important;
 }
 
 html,
@@ -560,15 +560,26 @@ kbd {
 
 /* Overlay-style scrollbars: a slim thumb that only shows while hovering. */
 ::-webkit-scrollbar {
-  width: 12px;
-  height: 12px;
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-button,
+::-webkit-scrollbar-button:single-button,
+::-webkit-scrollbar-button:vertical:decrement,
+::-webkit-scrollbar-button:vertical:increment,
+::-webkit-scrollbar-button:horizontal:decrement,
+::-webkit-scrollbar-button:horizontal:increment {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
 }
 ::-webkit-scrollbar-thumb {
   background-color: transparent;
-  border: 4px solid transparent;
+  border: 1px solid transparent;
   background-clip: content-box;
-  border-radius: 12px;
-  min-height: 40px;
+  border-radius: 8px;
+  min-height: 24px;
 }
 :hover::-webkit-scrollbar-thumb {
   background-color: var(--fill-3);
@@ -1075,10 +1086,8 @@ input[type='time']::-webkit-calendar-picker-indicator {
    seals a block in, and the database's menus would be cut off at its edges.
    Nor the block with the caret: one Enter just made isn't drawn until the
    next frame, and a key typed into it before then leaves the caret behind. */
-.prose > :not(.holds-float, .has-caret),
-.prose > :is(ul, ol) > li:not(.holds-float, .has-caret) {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 1.6em;
+.prose > :not(.holds-float, .has-caret, ul, ol) {
+  contain: none;
 }
 html.printing .prose > *,
 html.printing .prose > :is(ul, ol) > li {
@@ -1116,24 +1125,27 @@ html.printing .prose > :is(ul, ol) > li {
   font-weight: var(--fw-650);
   text-wrap: balance;
 }
-.prose h1 {
+:is(h1, .prose h1) {
   font-size: 1.75em;
-  line-height: 1.25;
+  line-height: 1.35;
   letter-spacing: -0.022em;
+  padding: 10px 0 !important;
   margin-top: 1.2em;
+  margin-bottom: 0.15em;
+}
+:is(h2, .prose h2) {
+  font-size: 1.375em;
+  line-height: 1.35;
+  letter-spacing: -0.018em;
+  padding: 8px 0 !important;
+  margin-top: 1em;
   margin-bottom: 0.1em;
 }
-.prose h2 {
-  font-size: 1.375em;
-  line-height: 1.3;
-  letter-spacing: -0.018em;
-  margin-top: 1em;
-  margin-bottom: 0.05em;
-}
-.prose h3 {
+:is(h3, .prose h3) {
   font-size: 1.125em;
   line-height: 1.4;
   letter-spacing: -0.012em;
+  padding: 6px 0 !important;
   margin-top: 0.8em;
 }
 .prose > :first-child {
@@ -1154,13 +1166,19 @@ html.printing .prose > :is(ul, ol) > li {
   text-underline-offset: 0.2em;
 }
 
+.prose a,
+.prose a *,
+.ProseMirror a,
+.ProseMirror a * {
+  cursor: pointer !important;
+}
+
 .prose a {
   color: inherit;
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-decoration-color: var(--text-4);
   text-underline-offset: 0.22em;
-  cursor: text;
   transition: text-decoration-color var(--dur-fast) var(--ease);
 }
 .prose a:hover {
@@ -1397,13 +1415,14 @@ html.printing .prose > :is(ul, ol) > li {
 .prose ul[data-type='taskList'] li {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 8px;
 }
 .prose ul[data-type='taskList'] li > label {
   flex: none;
   display: block;
-  padding-top: calc(1px + 0.8125em + var(--optical) - 8px);
+  padding-top: calc(1px + 0.8125em + var(--optical) - 9px);
   user-select: none;
+  cursor: pointer;
 }
 .prose ul[data-type='taskList'] li > div > p {
   padding: 1px 0;
@@ -1422,22 +1441,33 @@ html.printing .prose > :is(ul, ol) > li {
   corner-shape: var(--corner);
   box-shadow: inset 0 0 0 1.5px var(--text-3);
   background: transparent;
-  cursor: default;
+  cursor: pointer;
   transition:
-    background-color var(--dur) var(--ease),
-    box-shadow var(--dur) var(--ease),
+    background-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease),
     transform var(--dur-fast) var(--ease);
 }
 .prose ul[data-type='taskList'] input[type='checkbox']:hover {
-  box-shadow: inset 0 0 0 1.5px var(--text-2);
+  box-shadow:
+    0 0 0 2.5px color-mix(in srgb, var(--accent) 22%, transparent),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, var(--text-2));
 }
 .prose ul[data-type='taskList'] input[type='checkbox']:active {
   transform: scale(0.9);
 }
 .prose ul[data-type='taskList'] input[type='checkbox']:checked {
-  background: var(--accent) var(--check) center / 14px no-repeat;
-  box-shadow: inset 0 0 0 1.5px var(--accent);
+  background: color-mix(in srgb, var(--accent) 35%, transparent) var(--check-black) center / 14px no-repeat;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 45%, transparent);
   animation: check-pop var(--dur-slow) var(--spring);
+}
+:root[data-theme='dark'] .prose ul[data-type='taskList'] input[type='checkbox']:checked {
+  background-image: var(--check-white);
+}
+.prose ul[data-type='taskList'] input[type='checkbox']:checked:hover {
+  background-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  box-shadow:
+    0 0 0 2.5px color-mix(in srgb, var(--accent) 25%, transparent),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 @keyframes check-pop {
   from {
@@ -1830,12 +1860,31 @@ html.printing .prose > :is(ul, ol) > li {
 }
 .prose .page-mention {
   display: inline;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+}
+.prose .page-mention .chip {
+  height: auto !important;
+  min-height: 0 !important;
+  font-size: inherit;
+  vertical-align: middle;
+}
+.prose .page-link .chip {
+  height: auto !important;
+  min-height: 0 !important;
+  font-size: inherit;
+}
+
+.prose [data-indent] {
+  transition: margin-left var(--dur-fast) var(--ease);
 }
 
 /* Placeholders */
 .prose .is-empty::before {
   content: attr(data-placeholder);
-  float: left;
+  position: absolute;
   height: 0;
   color: var(--text-4);
   pointer-events: none;
@@ -1850,7 +1899,7 @@ html.printing .prose > :is(ul, ol) > li {
 }
 
 /* A whole block selected (via the handle or arrow keys). */
-.prose .ProseMirror-selectednode:not(img):not([data-resize-container]):not(hr) {
+.prose .ProseMirror-selectednode:not(img):not([data-resize-container]):not(hr):not(.database-block) {
   border-radius: var(--r-xs);
   background: var(--selection);
   box-shadow: 0 0 0 3px var(--selection);
@@ -2150,9 +2199,7 @@ select.pop-input {
   line-height: inherit;
 }
 .prose .database-block.ProseMirror-selectednode {
-  outline: 2px solid var(--focus);
-  outline-offset: 4px;
-  border-radius: var(--r-md);
+  outline: none;
 }
 
 /* On a Mac the window's buttons are macOS's own, over the top-left corner

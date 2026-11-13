@@ -14,12 +14,12 @@ export type ShortcutId =
   | 'newPage'
   | 'capture'
   | 'goHome'
-  | 'goAssignments'
   | 'goCalendar'
   | 'goFiles'
-  | 'goCards'
-  | 'goFriends'
+  | 'goEntries'
   | 'sidebar'
+  | 'sidebarNext'
+  | 'sidebarPrev'
   | 'theme'
   | 'settings'
   | 'help'
@@ -76,12 +76,12 @@ export const SHORTCUTS: ShortcutDef[] = [
   { id: 'closeTab', label: t('settings.commands.closeTab'), group: 'tabs', defaults: ['Mod+KeyW'] },
   { id: 'nextTab', label: t('settings.commands.nextTab'), group: 'tabs', defaults: ['Mod+Tab', 'Mod+PageDown'] },
   { id: 'prevTab', label: t('settings.commands.prevTab'), group: 'tabs', defaults: ['Mod+Shift+Tab', 'Mod+PageUp'] },
-  { id: 'goHome', label: t('common.views.home'), group: 'goTo', defaults: ['Mod+Digit1'] },
-  { id: 'goAssignments', label: t('common.views.assignments'), group: 'goTo', defaults: ['Mod+Digit2'] },
-  { id: 'goCalendar', label: t('common.views.calendar'), group: 'goTo', defaults: ['Mod+Digit3'] },
-  { id: 'goFiles', label: t('common.views.files'), group: 'goTo', defaults: ['Mod+Digit4'] },
-  { id: 'goCards', label: t('common.views.flashcards'), group: 'goTo', defaults: ['Mod+Digit5'] },
-  { id: 'goFriends', label: t('common.views.friends'), group: 'goTo', defaults: ['Mod+Digit6'] },
+  { id: 'goHome', label: t('common.views.home'), group: 'goTo', defaults: ['Alt+Digit1', 'Alt+Home'] },
+  { id: 'goCalendar', label: t('common.views.calendar'), group: 'goTo', defaults: ['Alt+Digit2'] },
+  { id: 'goFiles', label: t('common.views.files'), group: 'goTo', defaults: ['Alt+Digit3'] },
+  { id: 'goEntries', label: t('common.views.entries'), group: 'goTo', defaults: ['Alt+Digit4'] },
+  { id: 'sidebarNext', label: t('settings.commands.sidebarNext'), group: 'goTo', defaults: ['Alt+ArrowDown'] },
+  { id: 'sidebarPrev', label: t('settings.commands.sidebarPrev'), group: 'goTo', defaults: ['Alt+ArrowUp'] },
   { id: 'calendarPrev', label: t('settings.commands.calendarPrev'), group: 'calendar', defaults: ['ArrowLeft'], bare: true },
   { id: 'calendarNext', label: t('settings.commands.calendarNext'), group: 'calendar', defaults: ['ArrowRight'], bare: true },
   { id: 'calendarToday', label: t('settings.commands.calendarToday'), group: 'calendar', defaults: ['KeyT'], bare: true },

@@ -15,6 +15,19 @@ const KEY = 'thoughtdesk.devmock.v2';
 // no sample courses, assignments or databases) to see the first run.
 // Marks the browser stand-in (see platform.ts).
 (window as any).__TD_MOCK__ = true;
+
+let mockSystemTheme: 'light' | 'dark' = 'light';
+try {
+  fetch('/__system_theme')
+    .then((r) => r.json())
+    .then((d) => {
+      if (d?.theme === 'light' || d?.theme === 'dark') {
+        mockSystemTheme = d.theme;
+        window.dispatchEvent(new CustomEvent('td:system-theme', { detail: d.theme }));
+      }
+    })
+    .catch(() => {});
+} catch {}
 const FRESH = new URLSearchParams(location.search).has('fresh');
 if (FRESH) for (const k of Object.keys(localStorage)) if (k.startsWith('thoughtdesk.')) localStorage.removeItem(k);
 // The welcome screen only shows in the preview with `?welcome` (so test runs,
@@ -43,6 +56,7 @@ function make(parentId: string | null, title = '', icon = '', content = ''): Row
     position: 0,
     favorite: 0,
     fullWidth: false,
+    showBacklinks: true,
     createdAt: ts,
     updatedAt: ts,
     deletedAt: null,
@@ -102,7 +116,7 @@ if (rows.length === 0) {
     null,
     'Design review',
     'icon:palette:pink',
-    `<p>Thought Desk is a <strong>quiet place</strong> to write. Text can be <em>italic</em>, <u>underlined</u>, <s>struck</s>, <code>inline code</code>, <mark>highlighted</mark> or a <a href="https://example.com">link</a>. Long paragraphs should wrap with a comfortable measure and an even rhythm from line to line, without orphans.</p>
+    `<p>Samata is a <strong>quiet place</strong> to write. Text can be <em>italic</em>, <u>underlined</u>, <s>struck</s>, <code>inline code</code>, <mark>highlighted</mark> or a <a href="https://example.com">link</a>. Long paragraphs should wrap with a comfortable measure and an even rhythm from line to line, without orphans.</p>
 <h1>Heading one</h1>
 <p>Body text directly after a heading.</p>
 <h2>Heading two</h2>
@@ -114,7 +128,7 @@ if (rows.length === 0) {
 <div data-callout="" data-icon="icon:lightbulb:yellow"><p>Callouts hold any blocks and draw the eye to what matters.</p></div>
 <details open=""><summary>A toggle that is open</summary><div data-type="detailsContent"><p>Hidden content, revealed.</p></div></details>
 <pre><code>fn main() {
-    println!("Hello, Thought Desk");
+    println!("Hello, Samata");
 }</code></pre>
 <hr>
 <table><tbody><tr><th><p>Name</p></th><th><p>Status</p></th><th><p>Due</p></th></tr><tr><td><p>Launch</p></td><td><p>In progress</p></td><td><p>Oct 20</p></td></tr><tr><td><p>Docs</p></td><td><p>Done</p></td><td><p>Oct 12</p></td></tr></tbody></table>
@@ -458,6 +472,47 @@ if (!FRESH && !Object.keys(dbData.schemas).length && !localStorage.getItem(DB_KE
   persistDb();
 }
 
+if (!dbData.schemas['all-pages']) {
+  dbData.schemas['all-pages'] = {
+    id: 'all-pages',
+    description: '',
+    properties: [
+      { id: 'title', name: 'Имя', type: 'title', config: {}, sortKey: 'a0' },
+      { id: 'favorite', name: 'Избранное', type: 'checkbox', config: {}, sortKey: 'a1' },
+      { id: 'database', name: 'Тип', type: 'text', config: {}, sortKey: 'a2' },
+      { id: 'links', name: 'Ссылки', type: 'relation', config: { database: 'all-pages' }, sortKey: 'a3' },
+      { id: 'backlinks', name: 'Обратные ссылки', type: 'relation', config: { database: 'all-pages' }, sortKey: 'a4' },
+      { id: 'created', name: 'Время создания', type: 'created', config: {}, sortKey: 'a5' },
+      { id: 'edited', name: 'Время изменения', type: 'edited', config: {}, sortKey: 'a6' },
+      { id: 'tags', name: 'Теги', type: 'tags', config: {}, sortKey: 'a7' },
+    ],
+    views: [
+      { id: 'default', name: 'Таблица', type: 'table', config: { sorts: [{ prop: 'created', dir: 'desc' }] }, sortKey: 'a0' },
+    ],
+    automations: [],
+    nextNumber: 1,
+  };
+}
+if (!rows.some((r) => r.id === 'all-pages')) {
+  rows.push({
+    id: 'all-pages',
+    parentId: null,
+    title: 'Все записи',
+    icon: 'table',
+    position: -1,
+    favorite: 0,
+    fullWidth: true,
+    createdAt: 0,
+    updatedAt: 0,
+    deletedAt: null,
+    tags: [],
+    kind: 'database',
+    sharedRoom: null,
+    content: '',
+    text: '',
+  });
+}
+
 mockIPC((cmd, payload) => {
   const a = (payload ?? {}) as Record<string, any>;
   const find = (id: string) => {
@@ -467,6 +522,8 @@ mockIPC((cmd, payload) => {
   };
   try {
     switch (cmd) {
+      case 'get_system_theme':
+        return mockSystemTheme;
       case 'list_databases':
         return Object.values(dbData.schemas).map(({ nextNumber: _n, ...d }) => clone({ ...d, automations: d.automations ?? [] }));
       case 'list_rows':
@@ -514,7 +571,14 @@ mockIPC((cmd, payload) => {
       case 'delete_view':
       case 'delete_automation': {
         const s = dbData.schemas[a.dbId];
-        if (cmd === 'delete_property') s.properties = s.properties.filter((x) => x.id !== a.id);
+        if (cmd === 'delete_property') {
+          s.properties = s.properties.filter((x) => x.id !== a.id);
+          for (const r of Object.values(dbData.rows)) {
+            if (r.dbId === a.dbId && r.cells) {
+              delete r.cells[a.id];
+            }
+          }
+        }
         else if (cmd === 'delete_automation') s.automations = (s.automations ?? []).filter((x) => x.id !== a.id);
         else if (s.views.length > 1) s.views = s.views.filter((x) => x.id !== a.id);
         return null;
@@ -558,6 +622,7 @@ mockIPC((cmd, payload) => {
         if (p.text !== undefined) r.text = p.text;
         if (p.favorite !== undefined) r.favorite = p.favorite ? Date.now() : 0;
         if (p.fullWidth !== undefined) r.fullWidth = p.fullWidth;
+        if (p.showBacklinks !== undefined) r.showBacklinks = p.showBacklinks;
         if (p.title !== undefined || p.icon !== undefined || p.content !== undefined) r.updatedAt = Date.now();
         return r.updatedAt;
       }
@@ -721,6 +786,36 @@ mockIPC((cmd, payload) => {
       }
       case 'backlinks':
         return rows.filter((r) => !r.deletedAt && r.id !== a.id && r.content.includes(a.id)).map((r) => r.id);
+      case 'list_page_links': {
+        const out: [string, string][] = [];
+        const live = rows.filter((r) => !r.deletedAt && r.id !== 'all-pages');
+        const pageIds = new Set(live.map((r) => r.id));
+        for (const r of live) {
+          if (!r.content) continue;
+          for (const targetId of pageIds) {
+            if (targetId !== r.id && r.content.includes(targetId)) {
+              out.push([r.id, targetId]);
+            }
+          }
+        }
+        for (const [id, row] of Object.entries(dbData.rows)) {
+          if (!pageIds.has(id)) continue;
+          const s = dbData.schemas[row.dbId];
+          if (!s) continue;
+          const relProps = s.properties.filter((p) => p.type === 'relation');
+          for (const p of relProps) {
+            const v = row.cells?.[p.id];
+            if (!v) continue;
+            const targets = Array.isArray(v) ? v : [v];
+            for (const t of targets) {
+              if (typeof t === 'string' && pageIds.has(t) && t !== id) {
+                out.push([id, t]);
+              }
+            }
+          }
+        }
+        return out;
+      }
       case 'list_todos': {
         const out: { pageId: string; index: number; text: string; key: string }[] = [];
         for (const r of rows.filter((x) => !x.deletedAt)) {
@@ -854,6 +949,36 @@ mockIPC((cmd, payload) => {
       case 'data_folder_reset':
         (window as any).__folderMoves = [...((window as any).__folderMoves ?? []), { cmd, ...a }];
         return null;
+      case 'sync_status':
+        return {
+          folder: (window as any).__syncFolder ?? null,
+          deviceId: 'browser-preview-device',
+          lastSync: (window as any).__lastSync ?? null,
+          pending: 0,
+          pulled: 0,
+          pushed: 0,
+        };
+      case 'sync_set_folder':
+        (window as any).__syncFolder = a.folder ?? null;
+        if (a.folder) (window as any).__lastSync = Date.now();
+        return {
+          folder: (window as any).__syncFolder,
+          deviceId: 'browser-preview-device',
+          lastSync: (window as any).__lastSync ?? null,
+          pending: 0,
+          pulled: 0,
+          pushed: 0,
+        };
+      case 'sync_now':
+        if ((window as any).__syncFolder) (window as any).__lastSync = Date.now();
+        return {
+          folder: (window as any).__syncFolder ?? null,
+          deviceId: 'browser-preview-device',
+          lastSync: (window as any).__lastSync ?? null,
+          pending: 0,
+          pulled: 0,
+          pushed: 0,
+        };
       case 'set_page_shared': {
         const r = find(a.id);
         if (a.room && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(a.room)) throw "That isn't a session";

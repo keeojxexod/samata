@@ -52,11 +52,16 @@
         close();
       }
     };
+    const onScroll = (e: Event) => {
+      if (!el.contains(e.target as Node)) close();
+    };
     window.addEventListener('mousedown', onDown, true);
     window.addEventListener('keydown', onKey, true);
+    window.addEventListener('scroll', onScroll, true);
     return () => {
       window.removeEventListener('mousedown', onDown, true);
       window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('scroll', onScroll, true);
     };
   });
 

@@ -20,6 +20,7 @@
   import { NO_ROOM } from './freeze';
   import { t } from '../i18n';
   import { fmt } from '../i18n/format';
+  import { ALL_PAGES_DB_ID } from '../types';
   import type { DbView, NumberFormat, Property, PropertyType, RollupFn, SelectOption } from '../types';
 
   let {
@@ -53,6 +54,7 @@
   let picking = $state(false);
   let nameInput = $state<HTMLInputElement>();
   const isTitle = $derived(prop.type === 'title');
+  const isSystemProp = $derived(dbId === ALL_PAGES_DB_ID || prop.type === 'created' || prop.type === 'edited');
 
   onMount(() => {
     nameInput?.focus();
@@ -181,17 +183,21 @@
   {:else}
     <div class="name-row">
       <span class="type-icon" data-tip={typeInfo(prop.type).label}><Icon name={typeInfo(prop.type).icon} size={15} /></span>
-      <input
-        class="pop-input"
-        bind:this={nameInput}
-        value={prop.name}
-        placeholder={t('dbEdit.property.name')}
-        oninput={(e) => update({ name: (e.currentTarget as HTMLInputElement).value })}
-        onkeydown={(e) => e.key === 'Enter' && onclose()}
-        aria-label={t('dbEdit.property.name')}
-      />
+      {#if dbId === ALL_PAGES_DB_ID}
+        <span class="pop-input" style="display:flex;align-items:center;padding:0 8px;font-weight:var(--fw-500);">{prop.name}</span>
+      {:else}
+        <input
+          class="pop-input"
+          bind:this={nameInput}
+          value={prop.name}
+          placeholder={t('dbEdit.property.name')}
+          oninput={(e) => update({ name: (e.currentTarget as HTMLInputElement).value })}
+          onkeydown={(e) => e.key === 'Enter' && onclose()}
+          aria-label={t('dbEdit.property.name')}
+        />
+      {/if}
     </div>
-    {#if !isTitle}
+    {#if !isTitle && !isSystemProp}
       <button class="pop-item" onclick={() => (picking = true)}>
         <span class="grow">{t('dbEdit.property.type')}</span>
         <span class="hint">{typeInfo(prop.type).label}</span>
@@ -383,28 +389,30 @@
         {/if}
       {/if}
     {/if}
-    <div class="pop-sep"></div>
-    <button class="pop-item" onclick={() => insert(-1)}><Icon name="arrow-left" size={15} /><span class="grow">{t('dbEdit.property.insertLeft')}</span></button>
-    <button class="pop-item" onclick={() => insert(1)}><Icon name="arrow-right" size={15} /><span class="grow">{t('dbEdit.property.insertRight')}</span></button>
-    {#if !isTitle}
-      <button
-        class="pop-item"
-        onclick={() => {
-          void databases.duplicateProperty(dbId, prop.id);
-          onclose();
-        }}
-      >
-        <Icon name="copy" size={15} /><span class="grow">{t('dbEdit.property.duplicate')}</span>
-      </button>
-      <button
-        class="pop-item danger"
-        onclick={() => {
-          void databases.deleteProperty(dbId, prop.id);
-          onclose();
-        }}
-      >
-        <Icon name="trash" size={15} /><span class="grow">{t('dbEdit.property.delete')}</span>
-      </button>
+    {#if dbId !== ALL_PAGES_DB_ID}
+      <div class="pop-sep"></div>
+      <button class="pop-item" onclick={() => insert(-1)}><Icon name="arrow-left" size={15} /><span class="grow">{t('dbEdit.property.insertLeft')}</span></button>
+      <button class="pop-item" onclick={() => insert(1)}><Icon name="arrow-right" size={15} /><span class="grow">{t('dbEdit.property.insertRight')}</span></button>
+      {#if !isTitle && !isSystemProp}
+        <button
+          class="pop-item"
+          onclick={() => {
+            void databases.duplicateProperty(dbId, prop.id);
+            onclose();
+          }}
+        >
+          <Icon name="copy" size={15} /><span class="grow">{t('dbEdit.property.duplicate')}</span>
+        </button>
+        <button
+          class="pop-item danger"
+          onclick={() => {
+            void databases.deleteProperty(dbId, prop.id);
+            onclose();
+          }}
+        >
+          <Icon name="trash" size={15} /><span class="grow">{t('dbEdit.property.delete')}</span>
+        </button>
+      {/if}
     {/if}
   {/if}
 </Popover>
@@ -443,7 +451,7 @@
 {/snippet}
 
 {#if colorFor}
-  <Popover anchor={colorFor.anchor} side="right" width={200} onclose={() => (colorFor = null)} label={t('dbEdit.choices.color')}>
+  <Popover anchor={colorFor.anchor} side="right" width={268} onclose={() => (colorFor = null)} label={t('dbEdit.choices.color')}>
     <div class="swatch-pop">
       <Swatches
         value={choices.find((o) => o.id === colorFor?.id)?.color ?? 'gray'}
@@ -588,6 +596,6 @@
     color: var(--text-3);
   }
   .swatch-pop {
-    padding: 6px;
+    padding: 4px 6px 6px;
   }
 </style>

@@ -1,3 +1,6 @@
+/** System database ID for the predefined "All entries" (All pages) database. */
+export const ALL_PAGES_DB_ID = 'all-pages';
+
 export interface PageMeta {
   id: string;
   parentId: string | null;
@@ -7,6 +10,7 @@ export interface PageMeta {
   /** 0 when not a favorite, otherwise when it was favorited (ms). */
   favorite: number;
   fullWidth: boolean;
+  showBacklinks?: boolean;
   createdAt: number;
   updatedAt: number;
   deletedAt: number | null;
@@ -38,6 +42,7 @@ export interface PagePatch {
   text?: string;
   favorite?: boolean;
   fullWidth?: boolean;
+  showBacklinks?: boolean;
 }
 
 export interface SearchHit {
@@ -456,8 +461,12 @@ export interface ViewConfig {
   wrap?: boolean;
   /** Table: keep the leading columns in place through this property (null: none). */
   freezeThrough?: string | null;
+  /** Table: open records in side panel (split view). */
+  openInSidePanel?: boolean;
   /** The summary under each table column. */
   calc?: Record<string, CalcFn>;
+  /** Hide toolbar, chips and table footer details. */
+  hideDetails?: boolean;
   /** Gallery and board cards. */
   cardSize?: 'small' | 'medium' | 'large';
   /** Gallery: what fills a card's top ("page": the first image in it, or a files property). */
@@ -543,4 +552,13 @@ export interface NewRow {
 export interface CreatedRow {
   page: PageMeta;
   row: DbRow;
+}
+
+export interface SyncStatus {
+  folder: string | null;
+  deviceId: string;
+  lastSync: number | null;
+  pending: number;
+  pulled: number;
+  pushed: number;
 }

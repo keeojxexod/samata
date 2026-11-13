@@ -5,17 +5,14 @@ import { prefs } from './prefs.svelte';
 import { ui } from './ui.svelte';
 
 /** An item's id, as prefs.sidebarHidden keeps it. */
-export type SidebarItem = 'home' | 'assignments' | 'calendar' | 'files' | 'cards' | 'friends' | 'favorites' | 'courses' | 'databases' | 'tags';
+export type SidebarItem = 'home' | 'calendar' | 'files' | 'entries' | 'favorites' | 'databases' | 'tags';
 
 export const SIDEBAR_ITEMS: { key: SidebarItem; label: string }[] = [
   { key: 'home', label: t('common.views.home') },
-  { key: 'assignments', label: t('common.views.assignments') },
   { key: 'calendar', label: t('common.views.calendar') },
   { key: 'files', label: t('common.views.files') },
-  { key: 'cards', label: t('common.views.flashcards') },
-  { key: 'friends', label: t('common.views.friends') },
+  { key: 'entries', label: t('common.views.entries') },
   { key: 'favorites', label: t('shell.sidebar.sections.favorites') },
-  { key: 'courses', label: t('shell.sidebar.sections.courses') },
   { key: 'databases', label: t('shell.sidebar.sections.databases') },
   { key: 'tags', label: t('common.tags') },
 ];
@@ -23,13 +20,10 @@ export const SIDEBAR_ITEMS: { key: SidebarItem; label: string }[] = [
 /** What the toast says once an item is hidden: a sentence for each, since another language may word it around the name. */
 const HIDDEN = {
   home: 'shell.sidebar.hidden.home',
-  assignments: 'shell.sidebar.hidden.assignments',
   calendar: 'shell.sidebar.hidden.calendar',
   files: 'shell.sidebar.hidden.files',
-  cards: 'shell.sidebar.hidden.flashcards',
-  friends: 'shell.sidebar.hidden.friends',
+  entries: 'shell.sidebar.hidden.entries',
   favorites: 'shell.sidebar.hidden.favorites',
-  courses: 'shell.sidebar.hidden.courses',
   databases: 'shell.sidebar.hidden.databases',
   tags: 'shell.sidebar.hidden.tags',
 } as const satisfies Record<SidebarItem, MessageKey>;

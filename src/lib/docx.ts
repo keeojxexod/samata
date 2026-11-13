@@ -231,9 +231,11 @@ class Writer {
         return this.para(this.run(`📎 ${this.ctx.titleOf(n.attrs?.id, 'file')}`), frame);
       case 'pageLink':
         return this.para(this.run(`📄 ${this.ctx.titleOf(n.attrs?.id, 'page')}`, [{ type: 'underline' }]), frame);
-      default:
-        if (n.content?.some((c) => c.type === 'text')) return this.para(this.inline(n.content), frame);
-        return this.blocks(n.content, frame);
+      default: {
+        const extraIndent = (n.attrs?.indent ?? 0) * 360;
+        if (n.content?.some((c) => c.type === 'text')) return this.para(this.inline(n.content), { ...frame, indent: frame.indent + extraIndent });
+        return this.blocks(n.content, { ...frame, indent: frame.indent + extraIndent });
+      }
     }
   }
 
@@ -457,7 +459,7 @@ export async function toDocx(doc: JNode, title: string, ctx: DocxContext): Promi
       data:
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" ' +
         'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' +
-        `<dc:title>${esc(title)}</dc:title><dc:creator>Thought Desk</dc:creator>` +
+        `<dc:title>${esc(title)}</dc:title><dc:creator>Samata</dc:creator>` +
         `<dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified>` +
         '</cp:coreProperties>',
     },

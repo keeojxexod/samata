@@ -29,7 +29,11 @@ export interface Ctx {
   /** A value's name (an option's name, a course's name…). */
   label(p: Property, key: string): string;
   today: string;
+  currentId?: string | null;
+  hasLinkTo?: (row: DbRow, targetId: string) => boolean;
 }
+
+export const BACKLINKS_TO_CURRENT_PROP = 'backlinks_to_current';
 
 // -------------------------------------------------------------------- filters
 
@@ -333,6 +337,7 @@ export function matches(row: DbRow, rule: FilterRule, p: Property, ctx: Ctx, wee
 
 /** Whether a rule is complete enough to apply (an empty "contains" isn't). */
 export function ruleActive(rule: FilterRule, p: Property | undefined, ctx: Ctx): boolean {
+  if (rule.prop === BACKLINKS_TO_CURRENT_PROP) return true;
   if (!p) return false;
   const info = OPS[ctx.kind(p)].find((o) => o.op === rule.op);
   if (!info) return false;
@@ -351,8 +356,15 @@ export function filterRows(
 ): DbRow[] {
   const active = rules.filter((r) => ruleActive(r, props.get(r.prop), ctx));
   if (!active.length) return rows;
+  const targetId = ctx.currentId;
   return rows.filter((row) => {
-    const test = (r: FilterRule) => matches(row, r, props.get(r.prop)!, ctx, weekStartsSunday);
+    const test = (r: FilterRule) => {
+      if (r.prop === BACKLINKS_TO_CURRENT_PROP) {
+        if (!targetId || row.id === targetId) return false;
+        return ctx.hasLinkTo ? ctx.hasLinkTo(row, targetId) : false;
+      }
+      return matches(row, r, props.get(r.prop)!, ctx, weekStartsSunday);
+    };
     return match === 'any' ? active.some(test) : active.every(test);
   });
 }

@@ -4,12 +4,11 @@
   import { store } from '../store.svelte';
   import { clock } from '../clock.svelte';
   import { formatTime, parseDate, weekdayNames } from '../dates';
-  import { assignmentMenuItems, eventMenuItems } from '../item-actions';
+  import { eventMenuItems } from '../item-actions';
   import { planner } from '../planner.svelte';
   import { prefs } from '../prefs.svelte';
   import { ui } from '../ui.svelte';
   import type { Occurrence } from '../dates';
-  import type { Assignment } from '../types';
   import { t } from '../i18n';
   import { fmt } from '../i18n/format';
 
@@ -21,18 +20,17 @@
   const empty: DayItems = { allDay: [], timed: [], due: [], rows: [] };
   let over = $state<string | null>(null);
 
-  type Entry = { kind: 'allDay' | 'timed'; occ: Occurrence } | { kind: 'due'; a: Assignment } | { kind: 'row'; r: RowItem };
+  type Entry = { kind: 'allDay' | 'timed'; occ: Occurrence } | { kind: 'row'; r: RowItem };
   function entries(day: string): Entry[] {
     const d = days.get(day) ?? empty;
     return [
       ...d.allDay.map((occ) => ({ kind: 'allDay' as const, occ })),
-      ...d.due.map((a) => ({ kind: 'due' as const, a })),
       ...d.rows.map((r) => ({ kind: 'row' as const, r })),
       ...d.timed.map((occ) => ({ kind: 'timed' as const, occ })),
     ];
   }
 
-  function dragStart(e: DragEvent, kind: 'event' | 'assignment' | 'row', id: string, from: string, session?: string, prop?: string) {
+  function dragStart(e: DragEvent, kind: 'event' | 'row', id: string, from: string, session?: string, prop?: string) {
     if (!e.dataTransfer) {
       e.preventDefault();
       return;
@@ -86,7 +84,7 @@
           }}
         >
           <span class="num round" class:today={day === clock.today}>{fmt.number(parseDate(day).getDate())}</span>
-          {#each list.slice(0, list.length > MAX ? MAX - 1 : MAX) as it (it.kind === 'due' ? `a:${it.a.id}` : it.kind === 'row' ? `r:${it.r.key}` : `${it.kind}:${it.occ.key}`)}
+          {#each list.slice(0, list.length > MAX ? MAX - 1 : MAX) as it (it.kind === 'row' ? `r:${it.r.key}` : `${it.kind}:${it.occ.key}`)}
             {#if it.kind === 'row'}
               {@const page = store.byId.get(it.r.row.id)}
               <button
@@ -104,24 +102,6 @@
                 <span class="square"></span>
                 <span class="label">{#if page?.icon}<PageIcon icon={page.icon} />&nbsp;{/if}{page?.title || t('common.untitled')}</span>
                 {#if it.r.time}<span class="time">{formatTime(it.r.time)}</span>{/if}
-              </button>
-            {:else if it.kind === 'due'}
-              <button
-                class="item due"
-                class:done={it.a.status === 'done'}
-                style:--c={planner.courseColor(it.a.courseId)}
-                draggable="true"
-                ondragstart={(e) => dragStart(e, 'assignment', it.a.id, day)}
-                ondragend={() => (calendar.drag = null)}
-                onclick={(e) => {
-                  e.stopPropagation();
-                  calendar.selected = day;
-                  planner.openAssignment(it.a.id);
-                }}
-                oncontextmenu={(e) => menu(e, assignmentMenuItems(it.a.id))}
-              >
-                <span class="ring round"></span>
-                <span class="label">{it.a.title || t('common.untitled')}</span>
               </button>
             {:else}
               {@const ev = it.occ.event}

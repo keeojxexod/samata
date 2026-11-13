@@ -244,6 +244,46 @@ class UI {
     console.error(e);
     this.toast(typeof e === 'string' ? e : e instanceof Error ? e.message : t('app.somethingWentWrong'));
   }
+
+  /** True if any modal, sheet, menu, picker, or popover is currently open. */
+  hasOverlay(): boolean {
+    if (
+      this.menu ||
+      this.searchOpen ||
+      this.settingsOpen ||
+      this.shortcutsHelp ||
+      this.trashOpen ||
+      this.iconPicker ||
+      this.filePicker ||
+      this.tagPicker ||
+      this.capture ||
+      this.confirmState ||
+      this.assignmentSheet ||
+      this.eventSheet ||
+      this.filePreview ||
+      this.importSheet ||
+      this.study ||
+      this.formula ||
+      this.accountSheet ||
+      this.liveSheet ||
+      this.inviteSheet ||
+      this.newDatabase
+    ) {
+      return true;
+    }
+    if (typeof document === 'undefined') return false;
+    if (document.querySelector('dialog[open], .modal, .confirm, [role="dialog"], [role="alertdialog"]')) {
+      return true;
+    }
+    const popovers = document.querySelectorAll('.menu, .suggest, .popover, [role="menu"], [role="listbox"]');
+    for (const el of popovers) {
+      if (el instanceof HTMLElement) {
+        if (el.style.visibility === 'hidden' || el.style.display === 'none') continue;
+        if (el.offsetWidth > 0 || el.offsetHeight > 0) return true;
+      }
+    }
+    return false;
+  }
 }
 
 export const ui = new UI();

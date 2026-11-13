@@ -1,7 +1,7 @@
 {
   "typeGroups": {
     "basic": "Básicos",
-    "app": "Thought Desk",
+    "app": "Samata",
     "advanced": "Avanzados",
     "automatic": "Automáticos"
   },
@@ -24,7 +24,17 @@
     "button": "Botón",
     "id": "ID",
     "created": "Hora de creación",
-    "edited": "Última edición"
+    "edited": "Última edición",
+    "favorite": "Favorito",
+    "database": "Base de datos",
+    "pageType": "Tipo",
+    "links": "Enlaces",
+    "backlinks": "Enlaces entrantes"
+  },
+  "filter": {
+    "backlinksToCurrent": "Enlaces a la página actual",
+    "backlinksToCurrentDesc": "Menciona la página actual",
+    "addBacklinksToCurrent": "Enlaces a la página actual"
   },
   "typeHints": {
     "title": "El nombre de la fila",

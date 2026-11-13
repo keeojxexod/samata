@@ -3,12 +3,14 @@
   import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
   import Editor from '../editor/Editor.svelte';
-  import Backlinks from '../ui/Backlinks.svelte';
+  import Backlinks from '../ui/LinkedMentions.svelte';
   import TagRow from '../ui/TagRow.svelte';
   import RowProperties from '../db/RowProperties.svelte';
   import { databases } from '../databases.svelte';
   import { randomIcon } from '../page-icon';
+  import { split } from '../split.svelte';
   import { store } from '../store.svelte';
+  import { prefs } from '../prefs.svelte';
   import { ui } from '../ui.svelte';
   import { STARTERS, type Starter } from '../editor/starters';
   import type { JSONContent } from '@tiptap/core';
@@ -70,6 +72,55 @@
     });
   });
 
+  function focusTitleEnd() {
+    if (!titleEl) return;
+    titleEl.focus();
+    const sel = window.getSelection();
+    if (!sel) return;
+    const range = document.createRange();
+    if (titleEl.childNodes.length > 0) {
+      let lastNode: Node = titleEl.lastChild!;
+      while (lastNode.lastChild) {
+        lastNode = lastNode.lastChild;
+      }
+      if (lastNode.nodeType === Node.TEXT_NODE) {
+        range.setStart(lastNode, lastNode.textContent?.length ?? 0);
+        range.collapse(true);
+      } else {
+        range.selectNodeContents(titleEl);
+        range.collapse(false);
+      }
+    } else {
+      range.selectNodeContents(titleEl);
+      range.collapse(false);
+    }
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+
+  function onWindowKeydown(e: KeyboardEvent) {
+    if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
+    if (ui.hasOverlay()) return;
+
+    const active = document.activeElement as HTMLElement | null;
+    if (active?.closest('input, textarea, [contenteditable="true"], [contenteditable="plaintext-only"]')) {
+      return;
+    }
+    if (active?.closest('button, a, select')) {
+      return;
+    }
+
+    if (split.open && split.preview !== 'side') {
+      const myPane = titleEl?.closest('.scroller');
+      if (myPane && !myPane.classList.contains('active')) {
+        return;
+      }
+    }
+
+    e.preventDefault();
+    focusTitleEnd();
+  }
+
   function onTitleInput() {
     // Chromium leaves a <br> behind when everything is deleted.
     if (titleEl.textContent === '' && titleEl.innerHTML !== '') titleEl.innerHTML = '';
@@ -77,15 +128,32 @@
   }
 
   function onTitleKey(e: KeyboardEvent) {
+    if (e.defaultPrevented || ui.hasOverlay()) {
+      return;
+    }
     if (e.key === 'Enter') {
       e.preventDefault();
       editor?.focusStart();
       return;
     }
-    if (e.key === 'ArrowDown') {
+    if (e.key === 'ArrowDown' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
       const sel = window.getSelection();
-      const atEnd = sel?.isCollapsed && sel.focusOffset === (sel.focusNode?.textContent?.length ?? 0);
-      if (atEnd || !titleEl.textContent) {
+      if (!sel || !sel.rangeCount || !sel.isCollapsed) return;
+
+      if (!titleEl.textContent?.trim()) {
+        e.preventDefault();
+        editor?.focusStart();
+        return;
+      }
+
+      const range = sel.getRangeAt(0);
+      const caretRect = range.getBoundingClientRect();
+      const endRange = document.createRange();
+      endRange.selectNodeContents(titleEl);
+      endRange.collapse(false);
+      const endRect = endRange.getBoundingClientRect();
+
+      if (!caretRect.height || !endRect.height || caretRect.bottom >= endRect.bottom - 8) {
         e.preventDefault();
         editor?.focusStart();
       }
@@ -106,6 +174,8 @@
     editor?.focusEnd();
   }
 </script>
+
+<svelte:window onkeydown={onWindowKeydown} />
 
 <article class="page" class:full={meta?.fullWidth}>
   <div class="head" class:has-icon={!!meta?.icon}>
@@ -148,7 +218,7 @@
     <RowProperties rowId={page.id} />
   {/if}
 
-  <Editor bind:this={editor} {page} {onstats} onempty={(e) => (empty = e)} />
+  <Editor bind:this={editor} {page} {onstats} onempty={(e) => (empty = e)} onfocusTitle={focusTitleEnd} />
 
   {#if empty}
     <div class="starters" aria-label={t('pages.starters.region')}>
@@ -160,7 +230,9 @@
     </div>
   {/if}
 
-  <Backlinks id={page.id} />
+  {#if (meta?.showBacklinks ?? page.showBacklinks ?? true)}
+    <Backlinks id={page.id} />
+  {/if}
 
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="tail" onclick={onTailClick}></div>

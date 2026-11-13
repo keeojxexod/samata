@@ -6,7 +6,7 @@
   import Swatches from '../ui/Swatches.svelte';
   import Segmented from '../ui/Segmented.svelte';
   import Switch from '../ui/Switch.svelte';
-  import Backlinks from '../ui/Backlinks.svelte';
+  import Backlinks from '../ui/LinkedMentions.svelte';
   import TagRow from '../ui/TagRow.svelte';
   import { clock } from '../clock.svelte';
   import { colorVar, nextColor } from '../colors';
@@ -296,15 +296,8 @@
     <h3 class="group-title">{t('sheets.details')}</h3>
     <div class="group">
       <div class="group-row">
-        <div class="row-label">{t('common.course')}</div>
-        <button class="btn small raised picker" onclick={courseMenu}>
-          {#if course}<span class="dot" style:--dot={colorVar(course.color)}></span>{course.name || t('common.untitled')}{:else}<span class="muted">{t('sheets.coursePicker.none')}</span>{/if}
-          <Icon name="chevron-down" size={12} stroke={2.2} />
-        </button>
-      </div>
-      <div class="group-row">
         <div class="row-label">{t('sheets.color')}</div>
-        <Swatches value={form.color} onchange={(c) => set({ color: c })} auto={course ? t('sheets.event.courseColor') : t('sheets.event.accentColor')} />
+        <Swatches value={form.color} onchange={(c) => set({ color: c })} auto={t('sheets.event.accentColor')} />
       </div>
       <div class="group-row">
         <div class="row-label">{t('sheets.event.location')}</div>

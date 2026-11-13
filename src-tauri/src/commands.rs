@@ -5,8 +5,7 @@
 //! resizing, painting). The few left synchronous are instant or must run on
 //! the main thread.
 
-use crate::cards::{Card, Deck, Review};
-use crate::databases::{Change, CreatedDatabase, CreatedRow, Database, DatabaseInput, ListedRow, NewRow, RowChange, SchemaItem};
+use crate::databases::{CreatedDatabase, CreatedRow, Database, DatabaseInput, ListedRow, NewRow, RowChange, SchemaItem};
 use crate::db::{Db, Error, Page, PageContent, PageMeta, PagePatch, Result, SearchHit, Table};
 use crate::export::{Export, ExportEntry};
 use crate::library::{FileMeta, FilePatch, FileUsage};
@@ -14,10 +13,10 @@ use crate::location::{FolderState, Location};
 use crate::organize::{Tag, Todo};
 use crate::planner::{Assignment, AssignmentPatch, Course, CoursePatch, Event, EventPatch, OccurrencePage};
 use crate::reminders::{Reminder, Reminders};
-use crate::secrets::Secrets;
+use crate::sync::SyncStatus;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use tauri::{ipc::InvokeBody, AppHandle, Manager, State};
+use tauri::{ipc::InvokeBody, AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 #[tauri::command(async)]
@@ -28,6 +27,26 @@ pub fn list_pages(db: State<Db>) -> Result<Vec<PageMeta>> {
 #[tauri::command(async)]
 pub fn get_page(db: State<Db>, id: String) -> Result<Page> {
     db.get_page(&id)
+}
+
+#[tauri::command(async)]
+pub fn get_page_yjs(db: State<Db>, id: String) -> Result<tauri::ipc::Response> {
+    let bytes = db.get_page_yjs(&id)?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command(async)]
+pub fn save_page_yjs(db: State<Db>, request: tauri::ipc::Request<'_>) -> Result<()> {
+    let id = request
+        .headers()
+        .get("x-id")
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| Error("Missing x-id header".into()))?;
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err(Error("Expected raw body".into()));
+    };
+    db.save_page_yjs(id, bytes)?;
+    Ok(())
 }
 
 #[tauri::command(async)]
@@ -284,6 +303,11 @@ pub fn backlinks(db: State<Db>, id: String) -> Result<Vec<String>> {
 }
 
 #[tauri::command(async)]
+pub fn list_page_links(db: State<Db>) -> Result<Vec<(String, String)>> {
+    db.list_page_links()
+}
+
+#[tauri::command(async)]
 pub fn list_todos(db: State<Db>) -> Result<Vec<Todo>> {
     db.list_todos()
 }
@@ -420,32 +444,7 @@ pub fn export_reveal(app: AppHandle, export: State<Export>) -> Result<()> {
     app.opener().reveal_item_in_dir(export.dir()?).map_err(|e| Error(e.to_string()))
 }
 
-// ---------------------------------------------------------------- account
-
-/// Starts the one-time listener the browser comes back to after signing in
-/// with Google or GitHub (see auth.rs); returns its port.
-#[tauri::command(async)]
-pub fn auth_listen(app: AppHandle) -> Result<u16> {
-    Ok(crate::auth::listen(app)?)
-}
-
-/// The sign-in, kept encrypted on this computer (see secrets.rs).
-#[tauri::command(async)]
-pub fn secret_get(secrets: State<Secrets>, name: String) -> Result<Option<String>> {
-    secrets.get(&name)
-}
-
-#[tauri::command(async)]
-pub fn secret_set(secrets: State<Secrets>, name: String, value: String) -> Result<()> {
-    secrets.set(&name, &value)
-}
-
-#[tauri::command(async)]
-pub fn secret_remove(secrets: State<Secrets>, name: String) -> Result<()> {
-    secrets.remove(&name)
-}
-
-/// A system notification (news from friends while the window is in the background).
+/// A system notification (news while the window is in the background).
 /// An empty body leaves out the second line.
 #[tauri::command(async)]
 pub fn notify(app: AppHandle, title: String, body: String) -> Result<()> {
@@ -455,60 +454,6 @@ pub fn notify(app: AppHandle, title: String, body: String) -> Result<()> {
         note = note.body(body);
     }
     note.show().map_err(|e| Error(e.to_string()))
-}
-
-// ---------------------------------------------------------------- cowork
-
-/// Shares a page live in `room` (its invite code), or stops sharing it here.
-#[tauri::command(async)]
-pub fn set_page_shared(db: State<Db>, id: String, room: Option<String>) -> Result<()> {
-    db.set_shared_room(&id, room.as_deref())
-}
-
-/// A shared page's Yjs state, as raw bytes (empty when none is kept yet).
-#[tauri::command(async)]
-pub fn get_page_yjs(db: State<Db>, id: String) -> Result<tauri::ipc::Response> {
-    Ok(tauri::ipc::Response::new(db.page_yjs(&id)?))
-}
-
-/// Keeps a shared page's Yjs state (raw request body; the page id comes in
-/// the `x-id` header).
-#[tauri::command(async)]
-pub fn save_page_yjs(db: State<Db>, request: tauri::ipc::Request<'_>) -> Result<()> {
-    let InvokeBody::Raw(bytes) = request.body() else {
-        return Err(Error("Expected raw bytes".into()));
-    };
-    let id = request.headers().get("x-id").and_then(|v| v.to_str().ok()).unwrap_or_default();
-    db.save_page_yjs(id, bytes)
-}
-
-// ---------------------------------------------------------------- flashcards
-
-#[tauri::command(async)]
-pub fn list_cards(db: State<Db>) -> Result<Vec<Card>> {
-    db.list_cards()
-}
-
-/// Each page's cards, counted for `today` ("YYYY-MM-DD").
-#[tauri::command(async)]
-pub fn list_decks(db: State<Db>, today: String) -> Result<Vec<Deck>> {
-    db.list_decks(&today)
-}
-
-#[tauri::command(async)]
-pub fn save_review(db: State<Db>, page_id: String, card_id: String, review: Review) -> Result<()> {
-    db.save_review(&page_id, &card_id, &review)
-}
-
-/// Undoes a card's only review: it's new again.
-#[tauri::command(async)]
-pub fn forget_review(db: State<Db>, page_id: String, card_id: String) -> Result<()> {
-    db.forget_review(&page_id, &card_id)
-}
-
-#[tauri::command(async)]
-pub fn reset_reviews(db: State<Db>, page_id: String) -> Result<()> {
-    db.reset_reviews(&page_id)
 }
 
 // ----------------------------------------------------------------- databases
@@ -590,22 +535,6 @@ pub fn update_rows(db: State<Db>, changes: Vec<RowChange>) -> Result<i64> {
     db.update_rows(changes)
 }
 
-/// What changed since the last sync (for the sync service, when there is one).
-#[tauri::command(async)]
-pub fn sync_pending(db: State<Db>) -> Result<Vec<Change>> {
-    db.sync_pending()
-}
-
-#[tauri::command(async)]
-pub fn sync_sent(db: State<Db>, clock: String) -> Result<()> {
-    db.sync_sent(&clock)
-}
-
-#[tauri::command(async)]
-pub fn sync_apply(db: State<Db>, changes: Vec<Change>) -> Result<()> {
-    db.sync_apply(changes)
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DataInfo {
@@ -635,7 +564,7 @@ pub fn data_info(app: AppHandle, db: State<Db>, place: State<Location>) -> Resul
             .map(|m| m.len())
             .unwrap_or(0)
     };
-    let db_bytes = size("thoughtdesk.db") + size("thoughtdesk.db-wal");
+    let db_bytes = size("samata.db") + size("samata.db-wal") + size("thoughtdesk.db") + size("thoughtdesk.db-wal");
     let mut file_bytes = 0;
     if let Ok(entries) = std::fs::read_dir(&db.files_dir) {
         for e in entries.flatten() {
@@ -699,6 +628,54 @@ pub fn data_folder_reset(db: State<Db>, place: State<Location>) -> Result<()> {
         db.copy_to(&place.default_dir, true)?;
     }
     crate::location::remember(&place.default_dir, None)
+}
+
+/// Returns the system theme on Windows (specifically whether apps use light or dark theme).
+#[tauri::command]
+pub fn get_system_theme() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        use std::process::Command;
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let output = Command::new("reg")
+            .args(&["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "/v", "AppsUseLightTheme"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        if let Ok(out) = output {
+            let text = String::from_utf8_lossy(&out.stdout);
+            if text.contains("0x0") {
+                return "dark".into();
+            } else if text.contains("0x1") {
+                return "light".into();
+            }
+        }
+    }
+    "light".into()
+}
+
+#[tauri::command(async)]
+pub fn sync_status(db: State<Db>) -> Result<SyncStatus> {
+    db.sync_status()
+}
+
+#[tauri::command(async)]
+pub fn sync_set_folder(app: AppHandle, db: State<Db>, folder: Option<String>) -> Result<SyncStatus> {
+    let status = db.set_sync_folder(folder.as_deref())?;
+    crate::sync::update_folder_watcher(&app, status.folder.as_deref());
+    if status.pulled > 0 {
+        let _ = app.emit("td-sync-applied", ());
+    }
+    Ok(status)
+}
+
+#[tauri::command(async)]
+pub fn sync_now(app: AppHandle, db: State<Db>, full: Option<bool>) -> Result<SyncStatus> {
+    let status = db.sync_now_mode(full.unwrap_or(false))?;
+    if status.pulled > 0 {
+        let _ = app.emit("td-sync-applied", ());
+    }
+    Ok(status)
 }
 
 #[cfg(test)]

@@ -1,10 +1,7 @@
 // Hide the console window on Windows in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod auth;
-mod cards;
 mod commands;
-mod cowork;
 mod databases;
 mod db;
 mod export;
@@ -16,7 +13,6 @@ mod organize;
 mod pdf;
 mod planner;
 mod reminders;
-mod secrets;
 mod sync;
 #[cfg(test)]
 mod stress;
@@ -26,10 +22,11 @@ use tauri::{Emitter, Manager};
 use tauri_plugin_global_shortcut::ShortcutState;
 use tauri_plugin_window_state::StateFlags;
 
-/// THOUGHTDESK_DATA_DIR points the app at another notes folder (portable
+/// SAMATA_DATA_DIR points the app at another notes folder (portable
 /// installs, or a scratch copy for testing).
 fn custom_data_dir() -> Option<PathBuf> {
-    std::env::var_os("THOUGHTDESK_DATA_DIR")
+    std::env::var_os("SAMATA_DATA_DIR")
+        .or_else(|| std::env::var_os("THOUGHTDESK_DATA_DIR"))
         .filter(|d| !d.is_empty())
         .map(PathBuf::from)
 }
@@ -54,7 +51,6 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(reminders::Reminders::default())
         .manage(export::Export::default())
@@ -94,10 +90,11 @@ fn main() {
             let db = db::Db::open(&place.dir).map_err(|e| e.0)?;
             app.manage(db);
             app.manage(place);
-            // The sign-in: in the app's own folder, never the notes folder.
-            app.manage(secrets::Secrets::new(app.path().app_local_data_dir()?.join("secrets")));
 
             reminders::start(app.handle().clone());
+            if let Ok(status) = app.state::<db::Db>().sync_status() {
+                sync::update_folder_watcher(app.handle(), status.folder.as_deref());
+            }
 
             let handle = app.handle().clone();
             std::thread::spawn(move || {
@@ -110,6 +107,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::list_pages,
             commands::get_page,
+            commands::get_page_yjs,
+            commands::save_page_yjs,
             commands::create_page,
             commands::update_page,
             commands::move_page,
@@ -141,6 +140,7 @@ fn main() {
             commands::set_tag_color,
             commands::rename_tag,
             commands::backlinks,
+            commands::list_page_links,
             commands::list_todos,
             commands::set_todo,
             commands::set_capture_shortcut,
@@ -150,11 +150,6 @@ fn main() {
             commands::export_document,
             commands::export_pdf,
             commands::trim_memory,
-            commands::list_cards,
-            commands::list_decks,
-            commands::save_review,
-            commands::forget_review,
-            commands::reset_reviews,
             commands::list_databases,
             commands::list_rows,
             commands::row_counts,
@@ -169,30 +164,24 @@ fn main() {
             commands::delete_automation,
             commands::create_rows,
             commands::update_rows,
-            commands::sync_pending,
-            commands::sync_sent,
-            commands::sync_apply,
             commands::trash_item,
             commands::restore_item,
             commands::delete_item,
             commands::export_markdown,
             commands::page_contents,
-            commands::set_page_shared,
-            commands::get_page_yjs,
-            commands::save_page_yjs,
             commands::export_begin,
             commands::export_write,
             commands::export_reveal,
             commands::data_info,
-            commands::auth_listen,
-            commands::secret_get,
-            commands::secret_set,
-            commands::secret_remove,
             commands::notify,
             commands::data_folder_check,
             commands::data_folder_move,
             commands::data_folder_reset,
+            commands::get_system_theme,
+            commands::sync_status,
+            commands::sync_set_folder,
+            commands::sync_now,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Thought Desk");
+        .expect("error while running Samata");
 }

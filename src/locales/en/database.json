@@ -2,7 +2,7 @@
   "typeGroups": {
     "basic": "Basic",
     "@basic": "heading of a section in the list of property types (Text, Number, Select…): the everyday ones",
-    "app": "Thought Desk",
+    "app": "Samata",
     "@app": "heading of a section in the list of property types: those tied to the app itself (Course, Tags, Files). It's the app's name, usually kept as it is",
     "advanced": "Advanced",
     "@advanced": "heading of a section in the list of property types: Relation, Rollup, Formula, Button",
@@ -47,7 +47,17 @@
     "created": "Created time",
     "@created": "property type: when the row was added. Also the name a new property of this type gets, written into the database",
     "edited": "Last edited",
-    "@edited": "property type: when the row last changed. Also the name a new property of this type gets, written into the database"
+    "@edited": "property type: when the row last changed. Also the name a new property of this type gets, written into the database",
+    "favorite": "Favorite",
+    "database": "Database",
+    "pageType": "Type",
+    "links": "Links",
+    "backlinks": "Backlinks"
+  },
+  "filter": {
+    "backlinksToCurrent": "Backlinks to current page",
+    "backlinksToCurrentDesc": "Mentions current page",
+    "addBacklinksToCurrent": "Backlinks to current page"
   },
   "typeHints": {
     "title": "The row’s name",

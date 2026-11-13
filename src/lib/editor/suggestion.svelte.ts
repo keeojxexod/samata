@@ -2,8 +2,37 @@
 
 import type { Editor, Range } from '@tiptap/core';
 import type { SuggestionKeyDownProps, SuggestionProps } from '@tiptap/suggestion';
+import { PluginKey, type Transaction } from '@tiptap/pm/state';
 import { mount, unmount } from 'svelte';
 import SuggestionList from './SuggestionList.svelte';
+
+export const slashPluginKey = new PluginKey('slashCommand');
+export const mentionPluginKey = new PluginKey('mentionSuggest');
+
+/**
+ * Ensures suggestion menus only appear when explicitly typed or when already active,
+ * never on passive cursor movements over existing trigger characters.
+ */
+export function shouldShowSuggestion(
+  pluginKey: PluginKey,
+  editor: Editor,
+  transaction: Transaction,
+  range: Range,
+): boolean {
+  const wasActive = pluginKey.getState(editor.state)?.active ?? false;
+  if (wasActive) return true;
+  if (!transaction.docChanged) return false;
+  return transaction.steps.some((step) => {
+    const map = step.getMap();
+    let touched = false;
+    map.forEach((_oldStart, _oldEnd, newStart, newEnd) => {
+      if (newEnd >= range.from && newStart <= range.to) {
+        touched = true;
+      }
+    });
+    return touched;
+  });
+}
 
 export interface MenuEntry {
   id: string;
@@ -64,12 +93,42 @@ export function suggestionRenderer(empty: string) {
       query = props.query;
     };
 
+    let scrollCleanup: (() => void) | null = null;
+
     return {
       onStart(props: SuggestionProps<MenuEntry, MenuEntry>) {
         target = document.createElement('div');
         document.body.appendChild(target);
         component = mount(SuggestionList, { target, props: { ctl } });
         sync(props);
+
+        const onScroll = (e: Event) => {
+          // If scroll happens outside the suggestion popup itself, close it immediately
+          if (target && !target.contains(e.target as Node)) {
+            target.style.display = 'none';
+            ctl.items = [];
+            props.editor.view.dispatch(
+              props.editor.state.tr
+                .setMeta(slashPluginKey, { exit: true })
+                .setMeta(mentionPluginKey, { exit: true }),
+            );
+          }
+        };
+        const onOutsideClick = (e: MouseEvent) => {
+          if (target && !target.contains(e.target as Node)) {
+            props.editor.view.dispatch(
+              props.editor.state.tr
+                .setMeta(slashPluginKey, { exit: true })
+                .setMeta(mentionPluginKey, { exit: true }),
+            );
+          }
+        };
+        window.addEventListener('scroll', onScroll, true);
+        window.addEventListener('mousedown', onOutsideClick, true);
+        scrollCleanup = () => {
+          window.removeEventListener('scroll', onScroll, true);
+          window.removeEventListener('mousedown', onOutsideClick, true);
+        };
       },
       onUpdate(props: SuggestionProps<MenuEntry, MenuEntry>) {
         sync(props);
@@ -92,6 +151,10 @@ export function suggestionRenderer(empty: string) {
         return false;
       },
       onExit() {
+        if (scrollCleanup) {
+          scrollCleanup();
+          scrollCleanup = null;
+        }
         if (component) void unmount(component);
         target?.remove();
         component = null;

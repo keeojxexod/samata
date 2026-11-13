@@ -6,13 +6,14 @@ import { t } from './i18n';
 import { prefs } from './prefs.svelte';
 import { ui } from './ui.svelte';
 import type { PageMeta, PagePatch } from './types';
+import { ALL_PAGES_DB_ID } from './types';
 
 const SAVE_DELAY = 400;
 
-/** What fills the main area: a page, a tag's items, a course, or an app view. */
-export type View = 'page' | 'tag' | 'course' | 'home' | 'assignments' | 'calendar' | 'files' | 'cards' | 'friends';
-export type AppView = Exclude<View, 'page' | 'tag' | 'course'>;
-export const VIEWS: AppView[] = ['home', 'assignments', 'calendar', 'files', 'cards', 'friends'];
+/** What fills the main area: a page, a tag's items, or an app view. */
+export type View = 'page' | 'tag' | 'home' | 'calendar' | 'files' | 'entries';
+export type AppView = Exclude<View, 'page' | 'tag'>;
+export const VIEWS: AppView[] = ['home', 'calendar', 'files', 'entries'];
 
 /** A place in the app (one step of back/forward history). */
 export interface Entry {
@@ -33,6 +34,7 @@ function localFields(page: PageMeta, patch: PagePatch): Partial<PageMeta> | null
   if (patch.title !== undefined) out.title = patch.title;
   if (patch.icon !== undefined) out.icon = patch.icon;
   if (patch.fullWidth !== undefined) out.fullWidth = patch.fullWidth;
+  if (patch.showBacklinks !== undefined) out.showBacklinks = patch.showBacklinks;
   if (patch.favorite !== undefined && !!page.favorite !== patch.favorite) out.favorite = patch.favorite ? Date.now() : 0;
   return Object.keys(out).length ? out : null;
 }
@@ -81,9 +83,29 @@ class Store {
   /** How the current view was reached, so it can animate in from that side. */
   navDirection = $state<'push' | 'back' | 'forward' | 'tab'>('push');
 
+  get allPagesMeta(): PageMeta {
+    return {
+      id: ALL_PAGES_DB_ID,
+      parentId: null,
+      title: t('common.views.entries'),
+      icon: 'icon:table',
+      position: -1,
+      favorite: 0,
+      fullWidth: true,
+      showBacklinks: false,
+      createdAt: 0,
+      updatedAt: 0,
+      deletedAt: null,
+      tags: [],
+      kind: 'database',
+      sharedRoom: null,
+    };
+  }
+
   /** Pages by id. Reading it follows every change. */
   get byId(): Map<string, PageMeta> {
     void this.#ver;
+    if (!this.#map.has(ALL_PAGES_DB_ID)) this.#map.set(ALL_PAGES_DB_ID, this.allPagesMeta);
     return this.#map;
   }
 
@@ -101,6 +123,9 @@ class Store {
 
   /** Changes so far to the pages under `parentId`, as a key (follows them like `under`). */
   stamp(parentId: string, stamps = false): string {
+    if (parentId === ALL_PAGES_DB_ID) {
+      return `${this.#reloads}:${this.#ver}:${this.#place}`;
+    }
     return `${this.#reloads}:${this.#under[parentId] ?? 0}:${stamps ? (this.#stamped[parentId] ?? 0) : ''}`;
   }
 
@@ -116,6 +141,7 @@ class Store {
    */
   get placed(): Map<string, PageMeta> {
     void this.#place;
+    if (!this.#map.has(ALL_PAGES_DB_ID)) this.#map.set(ALL_PAGES_DB_ID, this.allPagesMeta);
     return this.#map;
   }
 
@@ -128,6 +154,7 @@ class Store {
   #setPages(next: PageMeta[], moved: boolean) {
     this.pages = next;
     this.#map = new Map(next.map((p) => [p.id, p]));
+    this.#map.set(ALL_PAGES_DB_ID, this.allPagesMeta);
     this.#index = new Map(next.map((p, i) => [p.id, i]));
     this.#ver++;
     this.#reloads++;
@@ -216,7 +243,11 @@ class Store {
   }
 
   get roots(): PageMeta[] {
-    return this.children(null);
+    void this.#place;
+    const pages = untrack(() => this.pages);
+    return pages
+      .filter((p) => !p.deletedAt && p.kind !== 'database' && !this.isRow(p))
+      .sort((a, b) => a.position - b.position);
   }
 
   get favorites(): PageMeta[] {
@@ -343,6 +374,10 @@ class Store {
   // ------------------------------------------------------------- navigation
 
   open(id: string, { push = true }: { push?: boolean } = {}) {
+    if (id === ALL_PAGES_DB_ID) {
+      this.go('entries', { push });
+      return;
+    }
     const page = this.byId.get(id);
     if (!page || page.deletedAt) return;
     if (this.view === 'page' && this.currentId === id) return;
@@ -378,23 +413,13 @@ class Store {
     if (push) this.#push({ view: 'tag', id: name });
   }
 
-  /** Shows a course's hub: schedule, assignments, notes and details. */
-  openCourse(id: string, { push = true }: { push?: boolean } = {}) {
-    if (this.view === 'course' && this.courseId === id) return;
-    this.view = 'course';
-    this.courseId = id;
-    this.tag = null;
-    this.currentId = null;
-    if (push) this.#push({ view: 'course', id });
-  }
-
   /** Drops a deleted course from history (and leaves its hub). */
   forgetCourse(id: string) {
-    const keep = this.#history.map((e, i) => ({ e, i })).filter(({ e }) => !(e.view === 'course' && e.id === id));
+    const keep = this.#history.map((e, i) => ({ e, i })).filter(({ e }) => !(e.view === ('course' as any) && e.id === id));
     const before = keep.filter(({ i }) => i <= this.#historyIndex).length;
     this.#history = keep.map(({ e }) => e);
     this.#historyIndex = Math.max(0, before - 1);
-    if (this.view === 'course' && this.courseId === id) this.go('home');
+    if ((this.view as string) === 'course' && this.courseId === id) this.go('home');
   }
 
   #push(entry: Entry) {
@@ -436,14 +461,13 @@ class Store {
   /** Shows a history entry without adding to history. */
   #show(entry: Entry) {
     if (entry.view === 'tag') this.openTag(entry.id ?? '', { push: false });
-    else if (entry.view === 'course') this.openCourse(entry.id ?? '', { push: false });
     else if (entry.view === 'page') this.open(entry.id ?? '', { push: false });
-    else this.go(entry.view, { push: false });
+    else this.go(entry.view as AppView, { push: false });
   }
 
   /** The place showing now. */
   get place(): Entry {
-    return { view: this.view, id: this.view === 'page' ? this.currentId : this.view === 'tag' ? this.tag : this.view === 'course' ? this.courseId : null };
+    return { view: this.view, id: this.view === 'page' ? this.currentId : this.view === 'tag' ? this.tag : null };
   }
 
   /** The active tab's history, to keep while another tab is showing. */
@@ -492,6 +516,7 @@ class Store {
       // Starter blocks (a flashcard deck, lecture notes…).
       if (opts.content?.length) await api.updatePage(meta.id, { content: JSON.stringify({ type: 'doc', content: opts.content }) });
       await this.refresh();
+      window.dispatchEvent(new CustomEvent('td:refresh-links'));
       if (parentId) prefs.expanded[parentId] = true;
       if (opts.open !== false) {
         this.open(meta.id);
@@ -513,7 +538,12 @@ class Store {
   update(id: string, patch: PagePatch, { immediate = false } = {}) {
     const page = this.byId.get(id);
     const fields = page ? localFields(page, patch) : null;
-    if (fields) this.editOne(id, fields);
+    const now = Date.now();
+    if (fields) {
+      this.editOne(id, { ...fields, updatedAt: now });
+    } else if (patch.content !== undefined) {
+      this.editOne(id, { updatedAt: now });
+    }
     this.#pending.set(id, { ...this.#pending.get(id), ...patch });
     clearTimeout(this.#timer);
     if (immediate) void this.flush();
@@ -552,6 +582,7 @@ class Store {
       await this.flush();
       await api.movePage(id, parentId, index);
       await this.refresh();
+      window.dispatchEvent(new CustomEvent('td:refresh-links'));
       if (parentId) prefs.expanded[parentId] = true;
     } catch (e) {
       ui.error(e);
@@ -579,6 +610,7 @@ class Store {
       await api.trashPage(id);
       this.#leave(id);
       await this.refresh();
+      window.dispatchEvent(new CustomEvent('td:refresh-links'));
       ui.toast(t('app.movedToTrash', { title: page.title || t('common.untitled') }), {
         label: t('common.actions.undo'),
         run: () => void this.restore(id),
@@ -592,6 +624,7 @@ class Store {
     try {
       await api.restorePage(id);
       await this.refresh();
+      window.dispatchEvent(new CustomEvent('td:refresh-links'));
       this.open(id);
     } catch (e) {
       ui.error(e);
@@ -603,6 +636,7 @@ class Store {
     try {
       await api.deletePage(id);
       await this.refresh();
+      window.dispatchEvent(new CustomEvent('td:refresh-links'));
     } catch (e) {
       ui.error(e);
     }

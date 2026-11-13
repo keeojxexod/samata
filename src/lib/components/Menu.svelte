@@ -61,11 +61,13 @@
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('blur', close);
     window.addEventListener('resize', close);
+    window.addEventListener('scroll', close, true);
     return () => {
       window.removeEventListener('mousedown', onDown, true);
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('blur', close);
       window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', close, true);
     };
   });
 

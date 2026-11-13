@@ -239,8 +239,6 @@ fn stress() {
     }
     time("backlinks", 5, || db.backlinks(&normal).unwrap());
     time("list_todos", 3, || db.list_todos().unwrap());
-    time("list_cards (study)", 3, || db.list_cards().unwrap());
-    time("list_decks (sidebar counts)", 3, || db.list_decks("2026-10-12").unwrap());
     time("file_usage", 1, || db.file_usage().unwrap());
     time("list_files", 3, || db.list_files().unwrap());
     time("list_assignments", 3, || db.list_assignments().unwrap());

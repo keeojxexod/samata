@@ -8,6 +8,22 @@ import { TableKit } from '@tiptap/extension-table';
 import Image from '@tiptap/extension-image';
 import Typography from '@tiptap/extension-typography';
 import { openUrl } from '@tauri-apps/plugin-opener';
+
+/**
+ * Typography extension with non-undoable quotes so backspacing immediately
+ * deletes the typographic quote instead of reverting it to a straight quote first.
+ */
+const CustomTypography = Typography.extend({
+  addInputRules() {
+    const rules = this.parent?.() ?? [];
+    for (const rule of rules) {
+      if (rule.find instanceof RegExp && (rule.find.source.includes('"') || rule.find.source.includes("'"))) {
+        rule.undoable = false;
+      }
+    }
+    return rules;
+  },
+});
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Callout } from './callout';
 import { Mention, PageLink } from './page-link';
@@ -19,6 +35,7 @@ import { ImageDrop } from './images';
 import { FileBlock } from './file-block';
 import { DatabaseNode } from './database-block.svelte';
 import { Flashcard, FlashcardBack, FlashcardFront } from './flashcard';
+import { Indent } from './indent';
 import { InlineMath, MathBlock } from './math';
 import { MathPaste } from './math-paste';
 import { ColorHighlight, TextColor } from './text-color';
@@ -54,9 +71,6 @@ const Shortcuts = Extension.create({
         editor.view.dispatch(editor.state.tr.insert(end, node));
         return true;
       },
-      // Keep focus inside the editor instead of tabbing to other controls.
-      Tab: () => true,
-      'Shift-Tab': () => true,
     };
   },
 });
@@ -88,7 +102,7 @@ const ToggleEnter = Extension.create({
   },
 });
 
-/** Ctrl/Cmd-click opens links in the system browser. */
+/** Clicking an external link opens it in the system browser unless text inside it was selected. */
 const LinkOpener = Extension.create({
   name: 'linkOpener',
   addProseMirrorPlugins() {
@@ -99,12 +113,12 @@ const LinkOpener = Extension.create({
           handleClick(_view, _pos, event) {
             const a = (event.target as HTMLElement).closest('a[href]') as HTMLAnchorElement | null;
             if (!a) return false;
-            if (event.ctrlKey || event.metaKey || !_view.editable) {
-              event.preventDefault();
-              openUrl(a.href).catch(ui.error);
-              return true;
-            }
-            return false;
+            // If the user selected text across/inside the link, let BubbleMenu show to edit it
+            const sel = _view.state.selection;
+            if (!sel.empty) return false;
+            event.preventDefault();
+            openUrl(a.href).catch(ui.error);
+            return true;
           },
         },
       }),
@@ -193,13 +207,18 @@ function caret(user: Record<string, unknown>, awake: (id: number) => boolean): H
   return cursor;
 }
 
-export function buildExtensions(handle: BlockHandleOptions, collab?: CollabSetup): AnyExtension[] {
+export function buildExtensions(handle: BlockHandleOptions, ydoc?: YDoc, collab?: CollabSetup): AnyExtension[] {
+  const activeDoc = ydoc || collab?.doc;
   return [
-    ...(collab
+    ...(activeDoc
       ? [
-          Collaboration.configure({ document: collab.doc }),
-          CollaborationCaret.configure({ provider: collab.provider, user: collab.user, render: (user) => caret(user, collab.awake) }),
-          RemoteGlow.configure({ color: collab.friendColor }),
+          Collaboration.configure({ document: activeDoc }),
+          ...(collab
+            ? [
+                CollaborationCaret.configure({ provider: collab.provider, user: collab.user, render: (user) => caret(user, collab.awake) }),
+                RemoteGlow.configure({ color: collab.friendColor }),
+              ]
+            : []),
         ]
       : []),
     StarterKit.configure({
@@ -235,10 +254,10 @@ export function buildExtensions(handle: BlockHandleOptions, collab?: CollabSetup
     }),
     ColorHighlight,
     TextColor,
-    Typography,
+    CustomTypography,
     CharacterCount,
     Placeholder.configure({
-      includeChildren: true,
+      includeChildren: false,
       showOnlyCurrent: true,
       // Decided from the node alone: this runs while the new document is
       // being drawn, when looking positions up in editor.state (still the old
@@ -270,6 +289,7 @@ export function buildExtensions(handle: BlockHandleOptions, collab?: CollabSetup
     MentionSuggest,
     ImageDrop,
     LinkOpener,
+    Indent,
     Shortcuts,
     BlockHandle.configure(handle),
     FloatSafe,

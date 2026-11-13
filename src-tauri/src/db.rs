@@ -86,6 +86,7 @@ pub struct PageMeta {
     /// 0 when not a favorite, otherwise the time it was favorited.
     pub favorite: i64,
     pub full_width: bool,
+    pub show_backlinks: bool,
     pub created_at: i64,
     pub updated_at: i64,
     pub deleted_at: Option<i64>,
@@ -121,6 +122,7 @@ pub struct PagePatch {
     pub text: Option<String>,
     pub favorite: Option<bool>,
     pub full_width: Option<bool>,
+    pub show_backlinks: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -135,7 +137,7 @@ pub struct SearchHit {
 }
 
 const META_COLS: &str =
-    "id, parent_id, title, icon, position, favorite, full_width, created_at, updated_at, deleted_at, tags, kind, shared_room";
+    "id, parent_id, title, icon, position, favorite, full_width, created_at, updated_at, deleted_at, tags, kind, show_backlinks";
 
 fn meta_from_row(r: &rusqlite::Row) -> rusqlite::Result<PageMeta> {
     Ok(PageMeta {
@@ -151,7 +153,8 @@ fn meta_from_row(r: &rusqlite::Row) -> rusqlite::Result<PageMeta> {
         deleted_at: r.get(9)?,
         tags: crate::organize::parse_tags(&r.get::<_, String>(10)?),
         kind: r.get(11)?,
-        shared_room: r.get(12)?,
+        show_backlinks: r.get::<_, i64>(12)? != 0,
+        shared_room: None,
     })
 }
 
@@ -166,6 +169,7 @@ CREATE TABLE pages (
   position   INTEGER NOT NULL DEFAULT 0,
   favorite   INTEGER NOT NULL DEFAULT 0,
   full_width INTEGER NOT NULL DEFAULT 0,
+  show_backlinks INTEGER NOT NULL DEFAULT 1,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   deleted_at INTEGER
@@ -250,7 +254,9 @@ ALTER TABLE files ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';
 CREATE TABLE tags (
   name       TEXT PRIMARY KEY,
   color      TEXT NOT NULL DEFAULT '',
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  clock      TEXT NOT NULL DEFAULT '',
+  deleted    INTEGER NOT NULL DEFAULT 0
 );
 ";
 
@@ -415,7 +421,7 @@ CREATE INDEX occurrence_pages_page ON occurrence_pages(page_id);
 CREATE INDEX attachments_file ON attachments(file_id);
 ";
 
-const WELCOME_HTML: &str = r#"<p>Thought Desk is a quiet place to write. Everything stays on this computer, in a single local database.</p>
+const WELCOME_HTML: &str = r#"<p>Samata is a quiet place to write. Everything stays on this computer, in a single local database.</p>
 <h2>The basics</h2>
 <ul data-type="taskList">
 <li data-type="taskItem" data-checked="true"><p>Open this page</p></li>
@@ -466,32 +472,55 @@ impl Db {
         let files_dir = data_dir.join("files");
         std::fs::create_dir_all(&files_dir)?;
 
-        let conn = Connection::open(data_dir.join("thoughtdesk.db"))?;
+        let legacy_db = data_dir.join("thoughtdesk.db");
+        let samata_db = data_dir.join("samata.db");
+        if legacy_db.exists() && !samata_db.exists() {
+            // Rename legacy database files if migrating from thoughtdesk
+            let _ = std::fs::rename(&legacy_db, &samata_db);
+            let legacy_wal = data_dir.join("thoughtdesk.db-wal");
+            let samata_wal = data_dir.join("samata.db-wal");
+            if legacy_wal.exists() {
+                let _ = std::fs::rename(&legacy_wal, &samata_wal);
+            }
+            let legacy_shm = data_dir.join("thoughtdesk.db-shm");
+            let samata_shm = data_dir.join("samata.db-shm");
+            if legacy_shm.exists() {
+                let _ = std::fs::rename(&legacy_shm, &samata_shm);
+            }
+        }
+
+        let db_path = samata_db;
+        let conn = Connection::open(&db_path)?;
         // auto_vacuum only takes effect on a new database (or after VACUUM):
         // deleted pages then give their space back instead of leaving holes.
         // The WAL is trimmed back to 16 MB after big writes.
         conn.execute_batch(
-            "PRAGMA auto_vacuum = INCREMENTAL;
+            "PRAGMA busy_timeout = 5000;
+             PRAGMA auto_vacuum = INCREMENTAL;
              PRAGMA journal_mode = WAL;
              PRAGMA synchronous = NORMAL;
              PRAGMA foreign_keys = ON;
              PRAGMA temp_store = MEMORY;
              PRAGMA cache_size = -4000;
-             PRAGMA journal_size_limit = 16777216;",
+             PRAGMA journal_size_limit = 16777216;
+             PRAGMA mmap_size = 0;",
         )?;
         // Opened before migrating (so the file exists); it only reads, and
         // sees the schema the migrations leave once they've committed.
         let reader = Connection::open_with_flags(
-            data_dir.join("thoughtdesk.db"),
+            &db_path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
-        // Every save resets this connection's page cache, so it reads through
-        // a memory map instead (file-backed, so the OS can drop it any time).
+        // Every save resets this connection's page cache. On cloud-synced folders
+        // (Google Drive, Dropbox, OneDrive), mmap_size > 0 causes false
+        // SQLITE_CORRUPT ("database disk image is malformed") errors when sync
+        // holds locks. Keep mmap_size = 0 and set busy_timeout to 5000ms.
         reader.execute_batch(
-            "PRAGMA query_only = ON;
+            "PRAGMA busy_timeout = 5000;
+             PRAGMA query_only = ON;
              PRAGMA temp_store = MEMORY;
              PRAGMA cache_size = -4000;
-             PRAGMA mmap_size = 268435456;",
+             PRAGMA mmap_size = 0;",
         )?;
         let db = Db {
             conn: Mutex::new(conn),
@@ -605,11 +634,160 @@ impl Db {
             tx.execute_batch("PRAGMA user_version = 10;")?;
             tx.commit()?;
         }
-        if version < 11 {
+        if version < 12 {
             let tx = conn.transaction()?;
-            tx.execute_batch(crate::cowork::SCHEMA_V11)?;
-            tx.execute_batch("PRAGMA user_version = 11;")?;
+            // Flatten all non-database-row pages so there are no nested pages.
+            tx.execute(
+                "UPDATE pages SET parent_id = NULL
+                 WHERE parent_id IS NOT NULL
+                   AND parent_id NOT IN (SELECT id FROM pages WHERE kind = 'database')",
+                [],
+            )?;
+            tx.execute_batch("PRAGMA user_version = 12;")?;
             tx.commit()?;
+        }
+        if version < 13 {
+            let tx = conn.transaction()?;
+            tx.execute(
+                "INSERT OR IGNORE INTO pages (id, kind, title, created_at, updated_at)
+                 VALUES ('all-pages', 'database', 'Все записи', 0, 0)",
+                [],
+            )?;
+            tx.execute(
+                "INSERT OR IGNORE INTO databases (page_id, description)
+                 VALUES ('all-pages', '')",
+                [],
+            )?;
+            tx.execute_batch("PRAGMA user_version = 13;")?;
+            tx.commit()?;
+        }
+        if version < 14 {
+            let tx = conn.transaction()?;
+            let has_col: bool = tx
+                .prepare("SELECT 1 FROM pragma_table_info('pages') WHERE name = 'show_backlinks'")?
+                .exists([])?;
+            if !has_col {
+                tx.execute_batch("ALTER TABLE pages ADD COLUMN show_backlinks INTEGER NOT NULL DEFAULT 1;")?;
+            }
+            tx.execute_batch("PRAGMA user_version = 14;")?;
+            tx.commit()?;
+        }
+        if version < 15 {
+            let tx = conn.transaction()?;
+            let has_col: bool = tx
+                .prepare("SELECT 1 FROM pragma_table_info('pages') WHERE name = 'clocks'")?
+                .exists([])?;
+            if !has_col {
+                tx.execute_batch("ALTER TABLE pages ADD COLUMN clocks TEXT NOT NULL DEFAULT '{}';")?;
+            }
+            tx.execute_batch(
+                "INSERT OR IGNORE INTO page_content (rid, content) SELECT rid, '' FROM pages WHERE rid NOT IN (SELECT rid FROM page_content);
+                 INSERT OR IGNORE INTO page_derived (rid) SELECT rid FROM pages WHERE rid NOT IN (SELECT rid FROM page_derived);
+                 PRAGMA user_version = 15;",
+            )?;
+            tx.commit()?;
+        }
+        if version < 16 {
+            let tx = conn.transaction()?;
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS sync_tombstones (
+                     entity TEXT NOT NULL,
+                     id TEXT NOT NULL,
+                     clock TEXT NOT NULL,
+                     PRIMARY KEY (entity, id)
+                 );
+                 PRAGMA user_version = 16;",
+            )?;
+            tx.commit()?;
+        }
+        if version < 17 {
+            let tx = conn.transaction()?;
+            let has_clock: bool = tx
+                .query_row(
+                    "SELECT count(*) > 0 FROM pragma_table_info('tags') WHERE name = 'clock'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap_or(false);
+            if !has_clock {
+                tx.execute_batch(
+                    "ALTER TABLE tags ADD COLUMN clock TEXT NOT NULL DEFAULT '';
+                     ALTER TABLE tags ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;",
+                )?;
+            }
+            tx.execute_batch("PRAGMA user_version = 17;")?;
+            tx.commit()?;
+        }
+        if version < 18 {
+            let tx = conn.transaction()?;
+            let has_id: bool = tx
+                .query_row(
+                    "SELECT count(*) > 0 FROM pragma_table_info('page_yjs') WHERE name = 'id'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap_or(false);
+            if !has_id {
+                tx.execute_batch(
+                    "DROP TABLE IF EXISTS page_yjs;
+                     CREATE TABLE page_yjs (
+                         id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
+                         state BLOB NOT NULL,
+                         clock TEXT NOT NULL DEFAULT ''
+                     );",
+                )?;
+            }
+            tx.execute_batch("PRAGMA user_version = 18;")?;
+            tx.commit()?;
+        }
+        if version < 19 {
+            let tx = conn.transaction()?;
+            let has_id: bool = tx
+                .query_row(
+                    "SELECT count(*) > 0 FROM pragma_table_info('page_yjs') WHERE name = 'id'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap_or(false);
+            if !has_id {
+                tx.execute_batch(
+                    "DROP TABLE IF EXISTS page_yjs;
+                     CREATE TABLE page_yjs (
+                         id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
+                         state BLOB NOT NULL,
+                         clock TEXT NOT NULL DEFAULT ''
+                     );",
+                )?;
+            }
+            tx.execute_batch("PRAGMA user_version = 19;")?;
+            tx.commit()?;
+        }
+        // Safety check: ensure page_yjs table has the correct schema (id column exists)
+        let page_yjs_table_exists: bool = conn
+            .query_row(
+                "SELECT count(*) > 0 FROM sqlite_master WHERE type='table' AND name='page_yjs'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        if page_yjs_table_exists {
+            let has_id: bool = conn
+                .query_row(
+                    "SELECT count(*) > 0 FROM pragma_table_info('page_yjs') WHERE name = 'id'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap_or(false);
+            if !has_id {
+                conn.execute_batch(
+                    "DROP TABLE IF EXISTS page_yjs;
+                     CREATE TABLE page_yjs (
+                         id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
+                         state BLOB NOT NULL,
+                         clock TEXT NOT NULL DEFAULT ''
+                     );",
+                )?;
+            }
         }
         Ok(())
     }
@@ -657,6 +835,28 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    pub fn get_page_yjs(&self, id: &str) -> Result<Vec<u8>> {
+        let conn = self.conn();
+        let state: Option<Vec<u8>> = conn
+            .query_row("SELECT state FROM page_yjs WHERE id = ?1", [id], |r| r.get(0))
+            .optional()?;
+        Ok(state.unwrap_or_default())
+    }
+
+    pub fn save_page_yjs(&self, id: &str, state: &[u8]) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let stamp = crate::sync::tick(&tx)?;
+        tx.execute(
+            "INSERT INTO page_yjs (id, state, clock) VALUES (?1, ?2, ?3)
+             ON CONFLICT(id) DO UPDATE SET state = excluded.state, clock = excluded.clock",
+            params![id, state, stamp],
+        )?;
+        stamp_page(&tx, id, &["content"], &stamp)?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn create_page(
         &self,
         parent_id: Option<&str>,
@@ -679,6 +879,8 @@ impl Db {
         }
         let id = insert_page(&tx, parent_id, title, icon, "", "")?;
         place(&tx, &id, parent_id, index)?;
+        let stamp = crate::sync::tick(&tx)?;
+        stamp_page(&tx, &id, PAGE_FIELDS, &stamp)?;
         let meta = meta_by_id(&tx, &id)?;
         tx.commit()?;
         Ok(meta)
@@ -722,10 +924,39 @@ impl Db {
         if let Some(fw) = patch.full_width {
             tx.execute("UPDATE pages SET full_width = ?1 WHERE rid = ?2", params![fw as i64, rid])?;
         }
+        if let Some(sb) = patch.show_backlinks {
+            tx.execute("UPDATE pages SET show_backlinks = ?1 WHERE rid = ?2", params![sb as i64, rid])?;
+        }
         if touched {
             tx.execute("UPDATE pages SET updated_at = ?1 WHERE rid = ?2", params![ts, rid])?;
         }
         crate::databases::page_edited(&tx, id, patch.title.is_some(), patch.icon.is_some())?;
+        let (is_db, is_row) = is_db_or_row(&tx, id)?;
+        let mut keys = Vec::new();
+        if !is_db && !is_row {
+            if patch.title.is_some() {
+                keys.push("title");
+            }
+            if patch.icon.is_some() {
+                keys.push("icon");
+            }
+        }
+        if patch.content.is_some() || patch.text.is_some() {
+            keys.push("content");
+        }
+        if patch.favorite.is_some() {
+            keys.push("favorite");
+        }
+        if patch.full_width.is_some() {
+            keys.push("fullWidth");
+        }
+        if patch.show_backlinks.is_some() {
+            keys.push("showBacklinks");
+        }
+        if !keys.is_empty() {
+            let stamp = crate::sync::tick(&tx)?;
+            stamp_page(&tx, id, &keys, &stamp)?;
+        }
         let updated: i64 =
             tx.query_row("SELECT updated_at FROM pages WHERE rid = ?1", [rid], |r| r.get(0))?;
         tx.commit()?;
@@ -768,6 +999,11 @@ impl Db {
         if old_parent.as_deref() != parent_id {
             renumber(&tx, old_parent.as_deref())?;
         }
+        let (is_db, is_row) = is_db_or_row(&tx, id)?;
+        if !is_db && !is_row {
+            let stamp = crate::sync::tick(&tx)?;
+            stamp_page(&tx, id, &["parent", "position"], &stamp)?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -785,6 +1021,7 @@ impl Db {
             icon: String,
             content: String,
             full_width: i64,
+            show_backlinks: i64,
         }
         let mut stmt = tx.prepare(
             "WITH RECURSIVE sub(id, depth) AS (
@@ -793,7 +1030,7 @@ impl Db {
                SELECT p.id, sub.depth + 1 FROM pages p JOIN sub ON p.parent_id = sub.id
                WHERE p.deleted_at IS NULL
              )
-             SELECT p.rid, p.id, p.parent_id, p.title, p.icon, c.content, p.full_width
+             SELECT p.rid, p.id, p.parent_id, p.title, p.icon, c.content, p.full_width, p.show_backlinks
              FROM pages p JOIN sub ON p.id = sub.id JOIN page_content c ON c.rid = p.rid
              ORDER BY sub.depth, p.position",
         )?;
@@ -807,6 +1044,7 @@ impl Db {
                     icon: r.get(4)?,
                     content: r.get(5)?,
                     full_width: r.get(6)?,
+                    show_backlinks: r.get(7)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -832,10 +1070,10 @@ impl Db {
                 row.title.clone()
             };
             tx.execute(
-                "INSERT INTO pages (id, parent_id, title, icon, position, full_width, tags, kind, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, (SELECT position FROM pages WHERE id = ?5), ?6,
-                         (SELECT tags FROM pages WHERE id = ?5), (SELECT kind FROM pages WHERE id = ?5), ?7, ?7)",
-                params![new_id, parent, title, row.icon, row.id, row.full_width, ts],
+                "INSERT INTO pages (id, parent_id, title, icon, position, full_width, show_backlinks, tags, kind, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, (SELECT position FROM pages WHERE id = ?5), ?6, ?7,
+                         (SELECT tags FROM pages WHERE id = ?5), (SELECT kind FROM pages WHERE id = ?5), ?8, ?8)",
+                params![new_id, parent, title, row.icon, row.id, row.full_width, row.show_backlinks, ts],
             )?;
             let new_rid = tx.last_insert_rowid();
             tx.execute("INSERT INTO page_content (rid, content) VALUES (?1, ?2)", params![new_rid, content])?;
@@ -856,6 +1094,16 @@ impl Db {
             tx.query_row("SELECT position FROM pages WHERE id = ?1", [&root.id], |r| r.get(0))?;
         let new_root = map[&root.id].clone();
         place(&tx, &new_root, root.parent.as_deref(), Some(index as usize + 1))?;
+        let stamp = crate::sync::tick(&tx)?;
+        for row in &rows {
+            let copy_id = &map[&row.id];
+            let (is_db, is_row) = is_db_or_row(&tx, copy_id)?;
+            if !is_db && !is_row {
+                stamp_page(&tx, copy_id, PAGE_FIELDS, &stamp)?;
+            } else if !row.content.is_empty() || row.full_width != 0 || row.show_backlinks != 1 {
+                stamp_page(&tx, copy_id, &["content", "fullWidth", "showBacklinks", "tags"], &stamp)?;
+            }
+        }
         let meta = meta_by_id(&tx, &new_root)?;
         tx.commit()?;
         Ok(meta)
@@ -876,6 +1124,22 @@ impl Db {
             params![id, ts],
         )?;
         crate::databases::trashed(&tx, ts)?;
+        let plain_trashed: Vec<String> = {
+            let mut stmt = tx.prepare(
+                "SELECT p.id FROM pages p
+                 WHERE p.deleted_at = ?1
+                   AND p.kind != 'database'
+                   AND NOT EXISTS (SELECT 1 FROM db_rows r WHERE r.page_id = p.id)",
+            )?;
+            let rows = stmt.query_map([ts], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        if !plain_trashed.is_empty() {
+            let stamp = crate::sync::tick(&tx)?;
+            for pid in &plain_trashed {
+                stamp_page(&tx, pid, &["deleted"], &stamp)?;
+            }
+        }
         let parent: Option<String> = tx
             .query_row("SELECT parent_id FROM pages WHERE id = ?1", [id], |r| r.get(0))
             .optional()?
@@ -897,6 +1161,19 @@ impl Db {
     /// Permanently deletes a page and everything below it.
     pub fn delete_page(&self, id: &str) -> Result<()> {
         let conn = self.conn();
+        let sub_ids: Vec<String> = {
+            let mut stmt = conn.prepare(
+                "WITH RECURSIVE sub(id) AS (
+                   SELECT id FROM pages WHERE id = ?1
+                   UNION ALL
+                   SELECT p.id FROM pages p JOIN sub ON p.parent_id = sub.id
+                 )
+                 SELECT id FROM sub",
+            )?;
+            let rows = stmt.query_map([id], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        forget_pages(&conn, &sub_ids)?;
         crate::databases::forget_subtree(&conn, id)?;
         conn.execute("DELETE FROM pages WHERE id = ?1", [id])?;
         compact(&conn, false)
@@ -954,6 +1231,12 @@ impl Db {
         let stored = {
             let mut conn = self.conn();
             let tx = conn.transaction()?;
+            let trashed_ids: Vec<String> = {
+                let mut stmt = tx.prepare("SELECT id FROM pages WHERE deleted_at IS NOT NULL")?;
+                let rows = stmt.query_map([], |r| r.get(0))?;
+                rows.collect::<rusqlite::Result<_>>()?
+            };
+            forget_pages(&tx, &trashed_ids)?;
             crate::databases::forget_trashed(&tx)?;
             tx.execute("DELETE FROM pages WHERE deleted_at IS NOT NULL", [])?;
             tx.execute("DELETE FROM assignments WHERE deleted_at IS NOT NULL", [])?;
@@ -1001,11 +1284,17 @@ impl Db {
         }
 
         // Prefix match on every term; title matches weigh much more than body.
-        let fts_query = tokens
-            .iter()
-            .map(|t| format!("\"{t}\"*"))
-            .collect::<Vec<_>>()
-            .join(" ");
+        // Clean tokens from leading '@' or non-alphanumeric punctuation so searches like "@ан" match "Андреев".
+        let mut fts_tokens = Vec::new();
+        for t in &tokens {
+            let clean = t.trim_start_matches('@').trim_matches(|c: char| !c.is_alphanumeric());
+            if !clean.is_empty() {
+                fts_tokens.push(format!("\"{clean}\"*"));
+            } else {
+                fts_tokens.push(format!("\"{t}\"*"));
+            }
+        }
+        let fts_query = fts_tokens.join(" ");
         let mut hits: Vec<SearchHit> = Vec::new();
         if let Ok(mut stmt) = conn.prepare(
             "SELECT p.id, p.title, p.icon,
@@ -1028,23 +1317,30 @@ impl Db {
         }
 
         // Substring fallback catches what the tokenizer can't (e.g. CJK text,
-        // or a fragment in the middle of a word). LIKE already ignores ASCII
-        // case, which is all SQLite's lower() would fold, so the columns are
-        // compared as they are (no copy of every body per query).
+        // or a fragment in the middle of a word). Also checks candidate pages in
+        // Rust to ensure full Unicode / Cyrillic case-insensitivity.
         if (hits.len() as i64) < limit {
             let needle = query.trim().to_lowercase();
+            let stripped_needle = needle.trim_start_matches('@').trim().to_lowercase();
             let like = format!(
                 "%{}%",
                 needle.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+            );
+            let stripped_like = format!(
+                "%{}%",
+                stripped_needle.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
             );
             let mut stmt = conn.prepare(
                 "SELECT p.id, p.title, p.icon, pages_fts.body, p.updated_at
                  FROM pages_fts JOIN pages p ON p.rid = pages_fts.rowid
                  WHERE p.deleted_at IS NULL
-                   AND (pages_fts.title LIKE ?1 ESCAPE '\\' OR pages_fts.body LIKE ?1 ESCAPE '\\')
-                 ORDER BY p.updated_at DESC LIMIT ?2",
+                   AND (
+                       pages_fts.title LIKE ?1 ESCAPE '\\' OR pages_fts.body LIKE ?1 ESCAPE '\\'
+                       OR pages_fts.title LIKE ?2 ESCAPE '\\' OR pages_fts.body LIKE ?2 ESCAPE '\\'
+                   )
+                 ORDER BY p.updated_at DESC LIMIT ?3",
             )?;
-            let rows = stmt.query_map(params![like, limit], |r| {
+            let rows = stmt.query_map(params![like, stripped_like, limit], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
@@ -1064,9 +1360,53 @@ impl Db {
                     id: row.0,
                     title: row.1,
                     icon: row.2,
-                    snippet: excerpt(&row.3, &needle),
+                    snippet: excerpt(&row.3, if !stripped_needle.is_empty() { &stripped_needle } else { &needle }),
                     updated_at: row.4,
                 });
+            }
+
+            // Unicode case-insensitive sweep over recent pages for Cyrillic / non-ASCII queries
+            if (hits.len() as i64) < limit {
+                if let Ok(mut sweep_stmt) = conn.prepare(
+                    "SELECT p.id, p.title, p.icon, pages_fts.body, p.updated_at
+                     FROM pages_fts JOIN pages p ON p.rid = pages_fts.rowid
+                     WHERE p.deleted_at IS NULL
+                     ORDER BY p.updated_at DESC LIMIT 500",
+                ) {
+                    if let Ok(rows) = sweep_stmt.query_map([], |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                            r.get::<_, String>(3)?,
+                            r.get::<_, i64>(4)?,
+                        ))
+                    }) {
+                        for row in rows.flatten() {
+                            if hits.len() as i64 >= limit {
+                                break;
+                            }
+                            if hits.iter().any(|h| h.id == row.0) {
+                                continue;
+                            }
+                            let title_lower = row.1.to_lowercase();
+                            let body_lower = row.3.to_lowercase();
+                            let matched = title_lower.contains(&needle)
+                                || (!stripped_needle.is_empty() && title_lower.contains(&stripped_needle))
+                                || body_lower.contains(&needle)
+                                || (!stripped_needle.is_empty() && body_lower.contains(&stripped_needle));
+                            if matched {
+                                hits.push(SearchHit {
+                                    id: row.0,
+                                    title: row.1,
+                                    icon: row.2,
+                                    snippet: excerpt(&row.3, if !stripped_needle.is_empty() { &stripped_needle } else { &needle }),
+                                    updated_at: row.4,
+                                });
+                            }
+                        }
+                    }
+                }
             }
         }
         Ok(hits)
@@ -1140,7 +1480,121 @@ fn restore_in(tx: &Transaction, id: &str) -> Result<()> {
     let parent = if parent_alive { parent } else { None };
     tx.execute("UPDATE pages SET parent_id = ?1 WHERE id = ?2", params![parent, id])?;
     place(tx, id, parent.as_deref(), None)?;
+    let mut plain_restored = Vec::new();
+    for sid in &ids {
+        let (is_db, is_row) = is_db_or_row(tx, sid)?;
+        if !is_db && !is_row {
+            plain_restored.push(sid);
+        }
+    }
+    if !plain_restored.is_empty() {
+        let stamp = crate::sync::tick(tx)?;
+        for sid in plain_restored {
+            if sid == id {
+                stamp_page(tx, sid, &["deleted", "parent", "position"], &stamp)?;
+            } else {
+                stamp_page(tx, sid, &["deleted"], &stamp)?;
+            }
+        }
+    }
     Ok(())
+}
+
+pub(crate) const PAGE_FIELDS: &[&str] = &[
+    "title",
+    "icon",
+    "parent",
+    "position",
+    "favorite",
+    "fullWidth",
+    "showBacklinks",
+    "tags",
+    "deleted",
+    "content",
+];
+
+pub(crate) fn is_db_or_row(conn: &Connection, id: &str) -> Result<(bool, bool)> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM databases WHERE page_id = ?1), EXISTS (SELECT 1 FROM db_rows WHERE page_id = ?1)",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?)
+}
+
+pub(crate) fn stamp_page(conn: &Connection, id: &str, keys: &[&str], stamp: &str) -> Result<()> {
+    if keys.is_empty() {
+        return Ok(());
+    }
+    let raw: Option<String> = conn
+        .query_row("SELECT clocks FROM pages WHERE id = ?1", [id], |r| r.get(0))
+        .optional()?;
+    let Some(raw) = raw else {
+        return Ok(());
+    };
+    let mut clocks: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&raw).unwrap_or_default();
+    for key in keys {
+        clocks.insert((*key).to_string(), serde_json::Value::String(stamp.to_string()));
+    }
+    conn.execute(
+        "UPDATE pages SET clocks = ?1 WHERE id = ?2",
+        params![serde_json::Value::Object(clocks).to_string(), id],
+    )?;
+    crate::sync::mark(conn, "page", id, stamp)
+}
+
+fn forget_pages(conn: &Connection, ids: &[String]) -> Result<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let has_peer = crate::sync::has_peer(conn)?;
+    let mut stamp: Option<String> = None;
+    for id in ids {
+        let (is_db, is_row) = is_db_or_row(conn, id)?;
+        if is_db || is_row || !has_peer {
+            conn.execute("DELETE FROM sync_outbox WHERE entity = 'page' AND id = ?1", [id])?;
+        } else {
+            let s = match &stamp {
+                Some(s) => s,
+                None => {
+                    let s = crate::sync::tick(conn)?;
+                    stamp.insert(s)
+                }
+            };
+            crate::sync::mark(conn, "page", id, s)?;
+            crate::sync::record_tombstone(conn, "page", id, s)?;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn extract_text(content: &str) -> String {
+    fn walk(v: &serde_json::Value, out: &mut String) {
+        match v {
+            serde_json::Value::Object(map) => {
+                if let Some(serde_json::Value::String(t)) = map.get("text") {
+                    if !out.is_empty() && !out.ends_with([' ', '\n']) {
+                        out.push(' ');
+                    }
+                    out.push_str(t);
+                }
+                if let Some(c) = map.get("content") {
+                    walk(c, out);
+                }
+            }
+            serde_json::Value::Array(arr) => {
+                for item in arr {
+                    walk(item, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(content) else {
+        return String::new();
+    };
+    let mut out = String::new();
+    walk(&val, &mut out);
+    out
 }
 
 /// Whether a page is a database (its sub-pages are rows).
@@ -1160,7 +1614,7 @@ pub(crate) fn insert_page(
     text: &str,
 ) -> Result<String> {
     let id = new_id();
-    insert_page_as(tx, &id, parent_id, title, icon, content, text)?;
+    insert_page_as(tx, &id, parent_id, title, icon, content, text, None, None)?;
     Ok(id)
 }
 
@@ -1173,12 +1627,16 @@ pub(crate) fn insert_page_as(
     icon: &str,
     content: &str,
     text: &str,
+    created_at: Option<i64>,
+    updated_at: Option<i64>,
 ) -> Result<()> {
-    let ts = now();
+    let now_ts = now();
+    let c_ts = created_at.filter(|&c| c > 0).unwrap_or(now_ts);
+    let u_ts = updated_at.filter(|&u| u > 0).unwrap_or(c_ts);
     tx.execute(
         "INSERT INTO pages (id, parent_id, title, icon, position, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, 0, ?5, ?5)",
-        params![id, parent_id, title, icon, ts],
+         VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6)",
+        params![id, parent_id, title, icon, c_ts, u_ts],
     )?;
     let rid = tx.last_insert_rowid();
     tx.execute("INSERT INTO page_content (rid, content) VALUES (?1, ?2)", params![rid, content])?;
@@ -1210,7 +1668,7 @@ pub(crate) fn index_content(conn: &Connection, rid: i64, content: &str) -> Resul
 }
 
 /// Byte offsets of every id in `s` (a lower-case UUID, as `new_id` makes).
-fn id_spans(s: &str) -> impl Iterator<Item = usize> + '_ {
+pub(crate) fn id_spans(s: &str) -> impl Iterator<Item = usize> + '_ {
     const LEN: usize = 36;
     let b = s.as_bytes();
     let hex = |c: u8| c.is_ascii_digit() || (b'a'..=b'f').contains(&c);
@@ -1403,7 +1861,7 @@ mod tests {
             .list_pages()
             .unwrap()
             .into_iter()
-            .filter(|p| p.parent_id.as_deref() == parent && p.deleted_at.is_none())
+            .filter(|p| p.parent_id.as_deref() == parent && p.deleted_at.is_none() && p.id != "all-pages")
             .collect();
         pages.sort_by_key(|p| p.position);
         pages.into_iter().map(|p| p.title).collect()

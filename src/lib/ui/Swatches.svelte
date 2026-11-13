@@ -61,16 +61,24 @@
   .swatches {
     flex: none;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
   }
   .sw {
+    flex: 0 0 18px;
+    width: 18px;
+    height: 18px;
+    min-width: 18px;
+    min-height: 18px;
+    max-width: 18px;
+    max-height: 18px;
+    aspect-ratio: 1 / 1;
     position: relative;
     display: grid;
     place-items: center;
-    width: var(--h-xs);
-    height: var(--h-xs);
     border-radius: 50%;
+    corner-shape: round !important;
     background: var(--sw);
     box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.12);
     transition: transform var(--dur-fast) var(--ease);
@@ -85,9 +93,11 @@
   .sw.on::after {
     content: '';
     position: absolute;
-    inset: -4px;
+    inset: -3.5px;
     border-radius: 50%;
+    corner-shape: round !important;
     box-shadow: 0 0 0 2px var(--sw);
+    pointer-events: none;
   }
   .auto {
     --sw: var(--fill-2);

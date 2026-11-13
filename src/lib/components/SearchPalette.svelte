@@ -5,7 +5,6 @@
   import { importCalendar } from '../ics-import.svelte';
   import { exportWorkspace } from '../export-workspace';
   import { tabs } from '../tabs.svelte';
-  import { cards } from '../cards.svelte';
   import { databases } from '../databases.svelte';
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
@@ -14,7 +13,7 @@
   import { api } from '../api';
   import { calendar } from '../calendar.svelte';
   import { clock } from '../clock.svelte';
-  import { dueState, formatDate, formatDue } from '../dates';
+  import { formatDate } from '../dates';
   import { rank } from '../editor/suggestion.svelte';
   import { KINDS, fileKind, library } from '../library.svelte';
   import { planner } from '../planner.svelte';
@@ -29,14 +28,11 @@
 
   type Label = TextKey;
 
-  type GroupId = 'recent' | 'upNext' | 'pages' | 'assignments' | 'tags' | 'courses' | 'rows' | 'events' | 'files' | 'goTo' | 'create';
+  type GroupId = 'recent' | 'pages' | 'tags' | 'rows' | 'events' | 'files' | 'goTo' | 'create';
   const GROUP_LABELS: Record<GroupId, Label> = {
     recent: 'onboarding.search.groups.recent',
-    upNext: 'onboarding.search.groups.upNext',
     pages: 'onboarding.search.groups.pages',
-    assignments: 'onboarding.search.groups.assignments',
     tags: 'common.tags',
-    courses: 'onboarding.search.groups.courses',
     rows: 'onboarding.search.groups.rows',
     events: 'onboarding.search.groups.events',
     files: 'onboarding.search.groups.files',
@@ -148,14 +144,10 @@
   const GOTO = [
     command('home', 'common.views.home', 'onboarding.search.commands.homeWords', 'home', () => store.go('home')),
     command('capture', 'onboarding.search.commands.quickCapture', 'onboarding.search.commands.quickCaptureWords', 'bolt', () => (ui.capture = { text: '' })),
-    command('assignments', 'common.views.assignments', 'onboarding.search.commands.assignmentsWords', 'assignment', () => store.go('assignments')),
     command('calendar', 'common.views.calendar', 'onboarding.search.commands.calendarWords', 'calendar', () => store.go('calendar')),
-    command('cards', 'common.views.flashcards', 'onboarding.search.commands.flashcardsWords', 'cards', () => store.go('cards')),
-    command('study', 'onboarding.search.commands.study', 'onboarding.search.commands.studyWords', 'cards', () => void cards.study(null, t('onboarding.search.allDecks'))),
     command('importCalendar', 'onboarding.search.commands.importCalendar', 'onboarding.search.commands.importCalendarWords', 'download', () => void importCalendar()),
     command('files', 'common.views.files', 'onboarding.search.commands.filesWords', 'files', () => store.go('files')),
-    command('friends', 'common.views.friends', 'onboarding.search.commands.friendsWords', 'users', () => store.go('friends')),
-    command('account', 'onboarding.search.commands.account', 'onboarding.search.commands.accountWords', 'user', () => (ui.accountSheet = true)),
+    command('entries', 'common.views.entries', 'common.views.entries', 'table', () => store.go('entries')),
     command('newTab', 'onboarding.search.commands.newTab', 'onboarding.search.commands.newTabWords', 'plus', () => void tabs.newTab()),
     command('export', 'onboarding.search.commands.exportMarkdown', 'onboarding.search.commands.exportMarkdownWords', 'download', () => void exportWorkspace()),
     command('newDatabase', 'onboarding.search.commands.newDatabase', 'onboarding.search.commands.newDatabaseWords', 'database', () => (ui.newDatabase = { parentId: null })),
@@ -177,8 +169,38 @@
 
   const rows = $derived.by((): Row[] => {
     const q = query.trim();
+    const qLower = q.toLowerCase();
+    const qStripped = qLower.replace(/^@/, '').trim();
     const out: Row[] = [];
-    const pages = hits.map(
+
+    // Combine in-memory store matching (instantaneous Cyrillic & @-prefixed search) with backend hits
+    const seen = new Set<string>();
+    const combinedHits: SearchHit[] = [];
+    if (q) {
+      for (const p of store.all) {
+        if (p.deletedAt) continue;
+        const titleLower = (p.title || '').toLowerCase();
+        if (titleLower.includes(qLower) || (qStripped && titleLower.includes(qStripped))) {
+          seen.add(p.id);
+          const hit = hits.find((h) => h.id === p.id);
+          combinedHits.push({
+            id: p.id,
+            title: p.title || '',
+            icon: p.icon || '',
+            snippet: hit?.snippet || '',
+            updatedAt: p.updatedAt,
+          });
+        }
+      }
+    }
+    for (const h of hits) {
+      if (!seen.has(h.id)) {
+        seen.add(h.id);
+        combinedHits.push(h);
+      }
+    }
+
+    const pages = (q ? combinedHits : hits).map(
       (hit): Row => ({
         key: `p:${hit.id}`,
         group: q ? 'pages' : 'recent',
@@ -192,29 +214,8 @@
         side: () => split.show(hit.id),
       }),
     );
-    const assignmentRow = (a: (typeof planner.live)[number]): Row => {
-      const course = a.courseId ? planner.courseById.get(a.courseId) : undefined;
-      return {
-        key: `a:${a.id}`,
-        group: q ? 'assignments' : 'upNext',
-        title: a.title || t('common.untitled'),
-        icon: a.status === 'done' ? 'check' : 'assignment',
-        color: planner.courseColor(a.courseId),
-        path: course?.name,
-        meta: formatDue(a.dueDate, a.dueTime, clock.today),
-        metaClass: dueState(a, clock.today, clock.time),
-        run: () => planner.openAssignment(a.id),
-      };
-    };
-
     if (!q) {
       out.push(...pages.slice(0, 8));
-      out.push(
-        ...planner.live
-          .filter((a) => a.status !== 'done' && a.dueDate)
-          .slice(0, 3)
-          .map(assignmentRow),
-      );
       return out;
     }
 
@@ -235,21 +236,6 @@
         }),
       );
     if (q.startsWith('#')) out.push(...tagRows);
-    const courseWords = searchText('onboarding.search.courseWords');
-    const courses = planner.courses.map((c) => ({ c, title: c.name, keywords: `${c.teacher} ${c.room} ${courseWords}` }));
-    out.push(
-      ...rank(courses, q, 3).map(
-        ({ c }): Row => ({
-          key: `c:${c.id}`,
-          group: 'courses',
-          title: c.name || t('common.untitled'),
-          icon: 'book',
-          color: colorVar(c.color),
-          path: c.teacher || undefined,
-          run: () => store.openCourse(c.id),
-        }),
-      ),
-    );
     out.push(...pages);
     // Rows found by their values ("Tolkien" finds the book by its author).
     out.push(
@@ -270,12 +256,6 @@
         ),
     );
     const tagWords = (list: string[]) => list.map((tag) => `#${tag} ${tag}`).join(' ');
-    const assignments = planner.live.map((a) => ({
-      a,
-      title: a.title,
-      keywords: `${a.notes} ${a.courseId ? (planner.courseById.get(a.courseId)?.name ?? '') : ''} ${tagWords(a.tags)}`,
-    }));
-    out.push(...rank(assignments, q, 6).map(({ a }) => assignmentRow(a)));
     const events = planner.liveEvents.map((e) => ({ e, title: e.title, keywords: `${e.location} ${e.notes} ${tagWords(e.tags)}` }));
     out.push(
       ...rank(events, q, 5).map(

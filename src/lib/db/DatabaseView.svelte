@@ -5,55 +5,84 @@
    * a page of its own, or inside another page (embedded: a smaller header,
    * and the view choice belongs to the block).
    */
-  import PageIcon from '../components/PageIcon.svelte';
-  import { tick, untrack } from 'svelte';
-  import Icon from '../components/Icon.svelte';
-  import Popover from './Popover.svelte';
-  import TableView from './TableView.svelte';
-  import BoardView from './BoardView.svelte';
-  import GalleryView from './GalleryView.svelte';
-  import ListView from './ListView.svelte';
-  import CalendarView from './CalendarView.svelte';
-  import ChartView from './ChartView.svelte';
-  import TimelineView from './TimelineView.svelte';
-  import FormView from './FormView.svelte';
-  import TemplatesPanel from './TemplatesPanel.svelte';
-  import AutomationsPanel from './AutomationsPanel.svelte';
-  import FilterPanel from './FilterPanel.svelte';
-  import SortPanel from './SortPanel.svelte';
-  import ViewSettings from './ViewSettings.svelte';
-  import { databases, VIEW_NAMES } from '../databases.svelte';
-  import { prefs } from '../prefs.svelte';
-  import { store } from '../store.svelte';
-  import { ui } from '../ui.svelte';
-  import { randomIcon } from '../page-icon';
-  import { OPS, ruleActive, ruleText } from './query';
-  import { option } from './schema';
-  import type { DbView, FilterRule, Property, ViewType } from '../types';
-  import { t, type TextKey } from '../i18n';
+  import PageIcon from "../components/PageIcon.svelte";
+  import { tick, untrack } from "svelte";
+  import Icon from "../components/Icon.svelte";
+  import Popover from "./Popover.svelte";
+  import TableView from "./TableView.svelte";
+  import BoardView from "./BoardView.svelte";
+  import GalleryView from "./GalleryView.svelte";
+  import ListView from "./ListView.svelte";
+  import CalendarView from "./CalendarView.svelte";
+  import ChartView from "./ChartView.svelte";
+  import TimelineView from "./TimelineView.svelte";
+  import FormView from "./FormView.svelte";
+  import TemplatesPanel from "./TemplatesPanel.svelte";
+  import AutomationsPanel from "./AutomationsPanel.svelte";
+  import FilterPanel from "./FilterPanel.svelte";
+  import SortPanel from "./SortPanel.svelte";
+  import ViewSettings from "./ViewSettings.svelte";
+  import {
+    databases,
+    VIEW_NAMES,
+    isDefaultViewName,
+  } from "../databases.svelte";
+  import { byKey, keyBetween } from "./order";
+  import { shortId } from "./schema";
+  import { prefs } from "../prefs.svelte";
+  import { store } from "../store.svelte";
+  import { ui } from "../ui.svelte";
+  import { randomIcon } from "../page-icon";
+  import { OPS, ruleActive, ruleText, BACKLINKS_TO_CURRENT_PROP } from "./query";
+  import { option } from "./schema";
+  import type { DbView, FilterRule, Property, ViewType } from "../types";
+  import { ALL_PAGES_DB_ID } from "../types";
+  import { t, type TextKey } from "../i18n";
   type Label = TextKey;
 
   let {
     id,
     embedded = false,
+    blockTitle = null,
+    customViews = null,
     viewId = null,
+    onblocktitle,
     onview,
+    onchangeviews,
   }: {
     id: string;
     embedded?: boolean;
+    blockTitle?: string | null;
+    customViews?: DbView[] | null;
     /** The view to show (embedded blocks keep their own). */
     viewId?: string | null;
+    onblocktitle?: (title: string) => void;
     onview?: (viewId: string) => void;
+    onchangeviews?: (views: DbView[]) => void;
   } = $props();
 
-  const meta = $derived(store.byId.get(id));
+  const meta = $derived(
+    id === ALL_PAGES_DB_ID ? store.allPagesMeta : store.byId.get(id),
+  );
   const schema = $derived(databases.schemas[id]);
-  const views = $derived(databases.views(id));
+  const views = $derived(
+    embedded && customViews && customViews.length
+      ? customViews
+      : databases.views(id),
+  );
   const chosen = $derived(embedded ? viewId : prefs.dbViews[id]);
   const view = $derived(views.find((v) => v.id === chosen) ?? views[0]);
-  let search = $state('');
+  const hideDetails = $derived(embedded ? (view?.config.hideDetails ?? false) : false);
+
+  function toggleDetails() {
+    if (!view) return;
+    databases.updateView(id, view.id, { hideDetails: !hideDetails });
+  }
+  let search = $state("");
   let searching = $state(false);
-  const result = $derived(view ? databases.query(id, view, search) : { rows: [], groups: null });
+  const result = $derived(
+    view ? databases.query(id, view, search) : { rows: [], groups: null },
+  );
   const total = $derived(databases.rowCount(id));
   // Its rows are read the first time it's shown.
   const ready = $derived(databases.ready(id));
@@ -66,32 +95,197 @@
     if (embedded) return;
     const db = id;
     untrack(() => {
-      prefs.recentDbs = [db, ...prefs.recentDbs.filter((x) => x !== db)].slice(0, 3);
+      prefs.recentDbs = [db, ...prefs.recentDbs.filter((x) => x !== db)].slice(
+        0,
+        3,
+      );
     });
   });
 
   function show(v: DbView | string) {
-    const vid = typeof v === 'string' ? v : v.id;
+    const vid = typeof v === "string" ? v : v.id;
     if (embedded) onview?.(vid);
     else prefs.dbViews[id] = vid;
+  }
+  $effect(() => {
+    if (!embedded || !onchangeviews) return;
+    const cleanups: (() => void)[] = [];
+    for (const v of views) {
+      const unreg = databases.registerCustomView(v.id, {
+        updateView: (vid, patch) => {
+          const next = views.map((item) =>
+            item.id === vid
+              ? { ...item, config: { ...item.config, ...patch } }
+              : item,
+          );
+          onchangeviews(next);
+        },
+        renameView: (vid, name) => {
+          const next = views.map((item) =>
+            item.id === vid ? { ...item, name } : item,
+          );
+          onchangeviews(next);
+        },
+        changeViewType: async (vid, type) => {
+          const target = views.find((item) => item.id === vid);
+          if (!target) return;
+          const needs = await databases.defaultsFor(id, type);
+          const c = target.config;
+          const missing =
+            (type === "board" && !databases.prop(id, c.group)) ||
+            ((type === "calendar" || type === "timeline") &&
+              !databases.prop(id, c.dateProp)) ||
+            (type === "timeline" && !c.scale) ||
+            (type === "form" && !c.form) ||
+            (type === "chart" && !c.chart) ||
+            (type === "gallery" && !c.cover) ||
+            (type === "list" && c.shown === undefined);
+          const newConfig = missing ? { ...c, ...needs } : c;
+          let newName = target.name;
+          if (isDefaultViewName(target.name)) newName = VIEW_NAMES[type];
+          const next = views.map((item) =>
+            item.id === vid
+              ? { ...item, type, name: newName, config: newConfig }
+              : item,
+          );
+          onchangeviews(next);
+        },
+        deleteView: async (vid) => {
+          const target = views.find((item) => item.id === vid);
+          if (target) await handleDeleteView(target);
+        },
+        duplicateView: async (vid) => {
+          const target = views.find((item) => item.id === vid);
+          if (!target) return null;
+          return handleDuplicateView(target);
+        },
+      });
+      cleanups.push(unreg);
+    }
+    return () => {
+      for (const c of cleanups) c();
+    };
+  });
+
+  async function handleAddView(type: ViewType) {
+    if (embedded && onchangeviews) {
+      const label = VIEW_NAMES[type];
+      const taken = new Set(views.map((v) => v.name));
+      let name = label;
+      for (let i = 2; taken.has(name); i++)
+        name = t("database.names.numbered", { name: label, number: i });
+      const v: DbView = {
+        id: shortId(),
+        name,
+        type,
+        config: await databases.defaultsFor(id, type),
+        sortKey: keyBetween(views.at(-1)?.sortKey ?? null, null),
+      };
+      const next = [...views, v];
+      onchangeviews(next);
+      show(v);
+      return v;
+    }
+    const v = await databases.addView(id, type);
+    if (v) show(v);
+    return v;
+  }
+
+  async function handleDuplicateView(v: DbView) {
+    if (embedded && onchangeviews) {
+      const i = views.indexOf(v);
+      const copy: DbView = {
+        ...JSON.parse(JSON.stringify(v)),
+        id: shortId(),
+        name: t("database.names.copy", { name: v.name }),
+        sortKey: keyBetween(v.sortKey, views[i + 1]?.sortKey ?? null),
+      };
+      const next = [...views];
+      next.splice(i + 1, 0, copy);
+      onchangeviews(next);
+      show(copy);
+      return copy;
+    }
+    const copy = await databases.duplicateView(id, v.id);
+    if (copy) show(copy);
+    return copy;
+  }
+
+  async function handleDeleteView(v: DbView) {
+    if (embedded && onchangeviews) {
+      if (views.length < 2) return;
+      const next = views.filter((item) => item.id !== v.id);
+      onchangeviews(next);
+      if (view.id === v.id) {
+        show(next[0]);
+      }
+      return;
+    }
+    await databases.deleteView(id, v.id);
+  }
+
+  function handleMoveView(v: DbView, toIndex: number) {
+    if (embedded && onchangeviews) {
+      const rest = views.filter((item) => item.id !== v.id);
+      const sortKey = keyBetween(
+        rest[toIndex - 1]?.sortKey ?? null,
+        rest[toIndex]?.sortKey ?? null,
+      );
+      const updated = { ...v, sortKey };
+      const next = [...rest];
+      next.splice(toIndex, 0, updated);
+      next.sort(byKey);
+      onchangeviews(next);
+      return;
+    }
+    databases.moveView(id, v.id, toIndex);
   }
 
   // ------------------------------------------------------------- header
 
   let titleEl = $state<HTMLHeadingElement>();
   let descEl = $state<HTMLParagraphElement>();
+  let embTitleEl = $state<HTMLSpanElement>();
 
   // Fill the title and description as soon as they're on screen (a fresh
   // copy's schema arrives just after its page), and follow changes made
   // elsewhere, but never while they're being typed here.
   $effect(() => {
-    const text = meta?.title ?? '';
-    if (titleEl && document.activeElement !== titleEl && titleEl.textContent !== text) titleEl.textContent = text;
+    const text = meta?.title ?? "";
+    if (
+      titleEl &&
+      document.activeElement !== titleEl &&
+      titleEl.textContent !== text
+    )
+      titleEl.textContent = text;
   });
   $effect(() => {
-    const text = schema?.description ?? '';
-    if (descEl && document.activeElement !== descEl && descEl.textContent !== text) descEl.textContent = text;
+    const text = blockTitle ?? "";
+    if (
+      embTitleEl &&
+      document.activeElement !== embTitleEl &&
+      embTitleEl.textContent !== text
+    ) {
+      embTitleEl.textContent = text;
+    }
   });
+  $effect(() => {
+    const text = schema?.description ?? "";
+    if (
+      descEl &&
+      document.activeElement !== descEl &&
+      descEl.textContent !== text
+    )
+      descEl.textContent = text;
+  });
+
+  function onEmbTitleInput() {
+    if (!embTitleEl) return;
+    if (embTitleEl.textContent === "" && embTitleEl.innerHTML !== "")
+      embTitleEl.innerHTML = "";
+    const text = (embTitleEl.textContent ?? "").replace(/\s+/g, " ");
+    onblocktitle?.(text);
+  }
 
   $effect(() => {
     if (ui.focusTitle !== id || !titleEl) return;
@@ -105,52 +299,76 @@
   });
 
   function onTitleInput() {
-    if (!titleEl) return;
-    if (titleEl.textContent === '' && titleEl.innerHTML !== '') titleEl.innerHTML = '';
-    store.update(id, { title: (titleEl.textContent ?? '').replace(/\s+/g, ' ') });
+    if (!titleEl || id === ALL_PAGES_DB_ID) return;
+    if (titleEl.textContent === "" && titleEl.innerHTML !== "")
+      titleEl.innerHTML = "";
+    store.update(id, {
+      title: (titleEl.textContent ?? "").replace(/\s+/g, " "),
+    });
   }
 
   function pickIcon(e: MouseEvent) {
     ui.pickIcon(
       e.currentTarget as Element,
       (emoji) => store.update(id, { icon: emoji }, { immediate: true }),
-      () => store.update(id, { icon: '' }, { immediate: true }),
+      () => store.update(id, { icon: "" }, { immediate: true }),
       store.byId.get(id)?.icon,
     );
   }
 
   // -------------------------------------------------------------- popovers
 
-  type PanelKind = 'filter' | 'sort' | 'settings' | 'templates' | 'automations';
+  type PanelKind = "filter" | "sort" | "settings" | "templates" | "automations";
   let panel = $state<{ kind: PanelKind; anchor: Element } | null>(null);
   let filterBtn = $state<HTMLButtonElement>();
   let settingsBtn = $state<HTMLButtonElement>();
   let table = $state<{ addRow: (template?: string) => Promise<void> }>();
-  const activeRules = $derived(databases.automations(id).filter((a) => !a.config.off).length);
+  const activeRules = $derived(
+    databases.automations(id).filter((a) => !a.config.off).length,
+  );
   const templateCount = $derived(databases.templatesOf(id).length);
 
-  const activeFilters = $derived((view?.config.filters ?? []).filter((r) => ruleActive(r, databases.prop(id, r.prop), databases.ctx(id))));
-  const sorts = $derived((view?.config.sorts ?? []).filter((s) => databases.prop(id, s.prop)));
+  const activeFilters = $derived(
+    (view?.config.filters ?? []).filter((r) =>
+      ruleActive(r, databases.prop(id, r.prop), databases.ctx(id)),
+    ),
+  );
+  const sorts = $derived(
+    (view?.config.sorts ?? []).filter((s) => databases.prop(id, s.prop)),
+  );
 
   async function filterOn(p: Property) {
     if (!view) return;
     const kind = databases.kind(id, p);
-    const rule: FilterRule = { id: crypto.randomUUID().slice(0, 8), prop: p.id, op: OPS[kind][0].op };
-    databases.updateView(id, view.id, { filters: [...(view.config.filters ?? []), rule] });
+    const rule: FilterRule = {
+      id: crypto.randomUUID().slice(0, 8),
+      prop: p.id,
+      op: OPS[kind][0].op,
+    };
+    databases.updateView(id, view.id, {
+      filters: [...(view.config.filters ?? []), rule],
+    });
     await tick();
-    if (filterBtn) panel = { kind: 'filter', anchor: filterBtn };
+    if (filterBtn) panel = { kind: "filter", anchor: filterBtn };
   }
 
   function openSettings() {
-    if (settingsBtn) panel = { kind: 'settings', anchor: settingsBtn };
+    if (settingsBtn) panel = { kind: "settings", anchor: settingsBtn };
   }
 
   /** "Status is Done, Doing", "Due is before today"… for the chips (worded by query.ts, beside the filters' labels). */
   function describe(r: FilterRule): string {
+    if (r.prop === BACKLINKS_TO_CURRENT_PROP) {
+      return t("database.filter.backlinksToCurrent");
+    }
     const p = databases.prop(id, r.prop);
-    if (!p) return '';
+    if (!p) return "";
     const names = Array.isArray(r.value)
-      ? (r.value as string[]).map((k) => (p.type === 'select' || p.type === 'status' || p.type === 'multiSelect' ? (option(p, k)?.name ?? '') : databases.labelFor(p, k)))
+      ? (r.value as string[]).map((k) =>
+          p.type === "select" || p.type === "status" || p.type === "multiSelect"
+            ? (option(p, k)?.name ?? "")
+            : databases.labelFor(p, k),
+        )
       : [];
     return ruleText(p.name, databases.kind(id, p), r, names);
   }
@@ -159,30 +377,35 @@
 
   function addViewMenu(e: MouseEvent) {
     const types: { type: ViewType; icon: string; hint: Label }[] = [
-      { type: 'table', icon: 'table', hint: 'dbTable.layoutHint.table' },
-      { type: 'board', icon: 'board', hint: 'dbTable.addViewHint.board' },
-      { type: 'gallery', icon: 'grid', hint: 'dbTable.addViewHint.gallery' },
-      { type: 'list', icon: 'list', hint: 'dbTable.addViewHint.list' },
-      { type: 'calendar', icon: 'calendar', hint: 'dbTable.layoutHint.calendar' },
-      { type: 'chart', icon: 'chart', hint: 'dbTable.layoutHint.chart' },
-      { type: 'timeline', icon: 'timeline', hint: 'dbTable.layoutHint.timeline' },
-      { type: 'form', icon: 'form', hint: 'dbTable.layoutHint.form' },
+      { type: "table", icon: "table", hint: "dbTable.layoutHint.table" },
+      { type: "board", icon: "board", hint: "dbTable.addViewHint.board" },
+      { type: "gallery", icon: "grid", hint: "dbTable.addViewHint.gallery" },
+      { type: "list", icon: "list", hint: "dbTable.addViewHint.list" },
+      {
+        type: "calendar",
+        icon: "calendar",
+        hint: "dbTable.layoutHint.calendar",
+      },
+      { type: "chart", icon: "chart", hint: "dbTable.layoutHint.chart" },
+      {
+        type: "timeline",
+        icon: "timeline",
+        hint: "dbTable.layoutHint.timeline",
+      },
+      { type: "form", icon: "form", hint: "dbTable.layoutHint.form" },
     ];
-    ui.openMenuAt(
-      e.currentTarget as Element,
-      [
-        { header: t('dbTable.addView') },
-        ...types.map((layout) => ({
-          label: VIEW_NAMES[layout.type],
-          icon: layout.icon,
-          hint: t(layout.hint),
-          action: async () => {
-            const v = await databases.addView(id, layout.type);
-            if (v) show(v);
-          },
-        })),
-      ],
-    );
+    ui.openMenuAt(e.currentTarget as Element, [
+      { header: t("dbTable.addView") },
+      ...types.map((layout) => ({
+        label: VIEW_NAMES[layout.type],
+        icon: layout.icon,
+        hint: t(layout.hint),
+        action: async () => {
+          const v = await handleAddView(layout.type);
+          if (v) show(v);
+        },
+      })),
+    ]);
   }
 
   function tabMenu(e: MouseEvent, v: DbView) {
@@ -193,54 +416,70 @@
       y: e.clientY,
       items: [
         {
-          label: t('dbTable.tabMenu.settings'),
-          icon: 'sliders',
+          label: t("dbTable.tabMenu.settings"),
+          icon: "sliders",
           action: () => {
             show(v);
             void tick().then(openSettings);
           },
         },
         {
-          label: t('common.actions.duplicate'),
-          icon: 'copy',
+          label: t("common.actions.duplicate"),
+          icon: "copy",
           action: async () => {
-            const copy = await databases.duplicateView(id, v.id);
+            const copy = await handleDuplicateView(v);
             if (copy) show(copy);
           },
         },
-        { label: t('dbTable.tabMenu.moveLeft'), icon: 'arrow-left', disabled: i === 0, action: () => databases.moveView(id, v.id, i - 1) },
-        { label: t('dbTable.tabMenu.moveRight'), icon: 'arrow-right', disabled: i === views.length - 1, action: () => databases.moveView(id, v.id, i + 1) },
+        {
+          label: t("dbTable.tabMenu.moveLeft"),
+          icon: "arrow-left",
+          disabled: i === 0,
+          action: () => handleMoveView(v, i - 1),
+        },
+        {
+          label: t("dbTable.tabMenu.moveRight"),
+          icon: "arrow-right",
+          disabled: i === views.length - 1,
+          action: () => handleMoveView(v, i + 1),
+        },
         { separator: true },
-        { label: t('dbTable.deleteView'), icon: 'trash', danger: true, disabled: views.length < 2, action: () => void databases.deleteView(id, v.id) },
+        {
+          label: t("dbTable.deleteView"),
+          icon: "trash",
+          danger: true,
+          disabled: views.length < 2,
+          action: () => void handleDeleteView(v),
+        },
       ],
     });
   }
 
   /** The popovers' names for screen readers. */
   const PANEL_LABELS: Record<PanelKind, Label> = {
-    filter: 'dbTable.panel.filter',
-    sort: 'dbTable.panel.sort',
-    settings: 'dbTable.panel.settings',
-    templates: 'dbTable.panel.templates',
-    automations: 'dbTable.panel.automations',
+    filter: "dbTable.panel.filter",
+    sort: "dbTable.panel.sort",
+    settings: "dbTable.panel.settings",
+    templates: "dbTable.panel.templates",
+    automations: "dbTable.panel.automations",
   };
 
   const ICONS: Record<ViewType, string> = {
-    table: 'table',
-    board: 'board',
-    gallery: 'grid',
-    list: 'list',
-    calendar: 'calendar',
-    chart: 'chart',
-    timeline: 'timeline',
-    form: 'form',
+    table: "table",
+    board: "board",
+    gallery: "grid",
+    list: "list",
+    calendar: "calendar",
+    chart: "chart",
+    timeline: "timeline",
+    form: "form",
   };
 
   /** Adds a row (from `template`, or the view's default) where the view shows it. */
   async function addRow(template?: string) {
     if (!view) return;
     panel = null;
-    if (view.type === 'table' && table) {
+    if (view.type === "table" && table) {
       await table.addRow(template);
       return;
     }
@@ -253,10 +492,11 @@
 
   // Spreadsheet files dropped on a database become its rows.
   let dropping = $state(false);
-  const isSheet = (f: File) => /\.(csv|tsv|txt)$/i.test(f.name) || f.type === 'text/csv';
+  const isSheet = (f: File) =>
+    /\.(csv|tsv|txt)$/i.test(f.name) || f.type === "text/csv";
 
   function onDragOver(e: DragEvent) {
-    if (!e.dataTransfer?.types.includes('Files')) return;
+    if (!e.dataTransfer?.types.includes("Files")) return;
     e.preventDefault();
     dropping = true;
   }
@@ -269,7 +509,29 @@
     e.stopPropagation();
     for (const f of files) await databases.importInto(id, await f.text());
   }
+
+  function onWindowKeydown(e: KeyboardEvent) {
+    if (embedded || id === ALL_PAGES_DB_ID) return;
+    if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
+    if (ui.hasOverlay()) return;
+    const active = document.activeElement as HTMLElement | null;
+    if (active?.closest('input, textarea, [contenteditable="true"], [contenteditable="plaintext-only"], button, a, select')) {
+      return;
+    }
+    if (!titleEl) return;
+    e.preventDefault();
+    titleEl.focus();
+    const sel = window.getSelection();
+    if (!sel) return;
+    const range = document.createRange();
+    range.selectNodeContents(titleEl);
+    range.collapse(false);
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
 </script>
+
+<svelte:window onkeydown={onWindowKeydown} />
 
 {#if schema && meta && view}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -279,184 +541,380 @@
     class:dropping
     data-db={id}
     ondragover={onDragOver}
-    ondragleave={(e) => !(e.currentTarget as Element).contains(e.relatedTarget as Node) && (dropping = false)}
+    ondragleave={(e) =>
+      !(e.currentTarget as Element).contains(e.relatedTarget as Node) &&
+      (dropping = false)}
     ondrop={onDrop}
   >
     {#if embedded}
       <div class="emb-head">
-        <button class="emb-title" onclick={() => store.open(id)} data-tip={t('dbTable.header.openFullPage')}>
-          {#if meta.icon}<span class="emoji"><PageIcon icon={meta.icon} /></span>{:else}<Icon name="database" size={16} />{/if}
-          <span>{meta.title || t('common.untitledDatabase')}</span>
-        </button>
-      </div>
-    {:else}
-      <header class="head" class:has-icon={!!meta.icon}>
-        {#if meta.icon}
-          <button class="db-icon" onclick={pickIcon} data-tip={t('dbTable.header.changeIcon')}><PageIcon icon={meta.icon} /></button>
-        {:else}
-          <div class="head-tools">
-            <button class="tool" onclick={() => store.update(id, { icon: randomIcon() }, { immediate: true })}><Icon name="smile" size={16} /> {t('dbTable.header.addIcon')}</button>
-          </div>
-        {/if}
         <!-- svelte-ignore a11y_missing_content -->
-        <h1
-          class="title"
-          bind:this={titleEl}
+        <span
+          class="emb-title"
+          bind:this={embTitleEl}
           contenteditable="plaintext-only"
           spellcheck="false"
-          data-placeholder={t('common.untitledDatabase')}
-          oninput={onTitleInput}
-          onkeydown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              descEl?.focus();
-            }
-          }}
-        ></h1>
-        <p
-          class="desc"
-          bind:this={descEl}
-          contenteditable="plaintext-only"
-          data-placeholder={t('dbTable.header.addDescription')}
-          oninput={() => databases.setDescription(id, descEl?.textContent ?? '')}
-          onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), descEl?.blur())}
-        ></p>
+          role="textbox"
+          tabindex="0"
+          data-placeholder={meta?.title || t("common.untitledDatabase")}
+          oninput={onEmbTitleInput}
+          onkeydown={(e) =>
+            e.key === "Enter" && (e.preventDefault(), embTitleEl?.blur())}
+        ></span>
+
+        <div class="emb-actions">
+          <button
+            class="icon-btn emb-action"
+            onclick={(e) => {
+              toggleDetails();
+              (e.currentTarget as HTMLElement)?.blur();
+            }}
+            aria-label={t(hideDetails ? "dbTable.header.showDetails" : "dbTable.header.hideDetails")}
+            data-tip={t(hideDetails ? "dbTable.header.showDetails" : "dbTable.header.hideDetails")}
+          >
+            <Icon name={hideDetails ? "chevron-down" : "chevron-up"} size={15} />
+          </button>
+          <button
+            class="icon-btn emb-action emb-open"
+            onclick={(e) => {
+              store.open(id);
+              (e.currentTarget as HTMLElement)?.blur();
+            }}
+            aria-label={t("dbTable.header.openFullPage")}
+            data-tip={t("dbTable.header.openFullPage")}
+          >
+            <Icon name="arrow-up-right" size={15} />
+          </button>
+        </div>
+
+        {#if hideDetails && view.type !== "chart" && view.type !== "form"}
+          <div class="emb-new-group">
+            <div class="new-group">
+              <button class="btn small primary new" onclick={() => addRow()}
+                ><Icon name="plus" size={14} stroke={2.2} />
+                {t("common.actions.new")}</button
+              >
+              <button
+                class="btn small primary new-more"
+                onclick={(e) =>
+                  (panel = {
+                    kind: "templates",
+                    anchor: e.currentTarget as Element,
+                  })}
+                aria-label={t("dbTable.toolbar.templates")}
+                data-tip={templateCount
+                  ? t("dbTable.toolbar.templateCount", { count: templateCount })
+                  : t("dbTable.toolbar.templates")}
+              >
+                <Icon name="chevron-down" size={12} stroke={2.2} />
+              </button>
+            </div>
+          </div>
+        {/if}
+      </div>
+    {:else}
+      <header
+        class="head"
+        class:has-icon={id === ALL_PAGES_DB_ID || !!meta?.icon}
+      >
+        {#if id === ALL_PAGES_DB_ID}
+          <div class="db-icon static-icon" aria-hidden="true">
+            <Icon name="table" size={32} />
+          </div>
+          <h1 class="title">{t("common.views.entries")}</h1>
+        {:else}
+          {#if meta?.icon}
+            <button
+              class="db-icon"
+              onclick={pickIcon}
+              data-tip={t("dbTable.header.changeIcon")}
+              ><PageIcon icon={meta.icon} /></button
+            >
+          {:else}
+            <div class="head-tools">
+              <button
+                class="tool"
+                onclick={() =>
+                  store.update(id, { icon: randomIcon() }, { immediate: true })}
+                ><Icon name="smile" size={16} />
+                {t("dbTable.header.addIcon")}</button
+              >
+            </div>
+          {/if}
+          <!-- svelte-ignore a11y_missing_content -->
+          <h1
+            class="title"
+            bind:this={titleEl}
+            contenteditable="plaintext-only"
+            spellcheck="false"
+            data-placeholder={t("common.untitledDatabase")}
+            oninput={onTitleInput}
+            onkeydown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                descEl?.focus();
+              }
+            }}
+          ></h1>
+          <p
+            class="desc"
+            bind:this={descEl}
+            contenteditable="plaintext-only"
+            data-placeholder={t("dbTable.header.addDescription")}
+            oninput={() =>
+              databases.setDescription(id, descEl?.textContent ?? "")}
+            onkeydown={(e) =>
+              e.key === "Enter" && (e.preventDefault(), descEl?.blur())}
+          ></p>
+        {/if}
       </header>
     {/if}
 
-    <div class="bar">
-      <div class="tabs" role="tablist" aria-label={t('dbTable.viewTabs')}>
-        {#each views as v (v.id)}
-          <button
-            class="tab"
-            class:on={v.id === view.id}
-            role="tab"
-            aria-selected={v.id === view.id}
-            onclick={() => (v.id === view.id ? openSettings() : show(v))}
-            oncontextmenu={(e) => tabMenu(e, v)}
-            data-tip={v.id === view.id ? t('dbTable.viewSettings') : undefined}
-          >
-            <Icon name={ICONS[v.type]} size={14} />
-            <span>{v.name || VIEW_NAMES[v.type]}</span>
-          </button>
-        {/each}
-        <button class="icon-btn add-view" onclick={addViewMenu} aria-label={t('dbTable.addView')} data-tip={t('dbTable.addView')}><Icon name="plus" size={15} /></button>
-      </div>
-      <div class="tools">
-        {#if view.type === 'form'}
-          <!-- A form only adds rows. -->
-        {:else if searching || search}
-          <!-- svelte-ignore a11y_autofocus -->
-          <input
-            class="pop-input search"
-            bind:value={search}
-            placeholder={t('dbTable.toolbar.searchRows')}
-            autofocus
-            onkeydown={(e) => {
-              if (e.key === 'Escape') {
-                search = '';
-                searching = false;
-              }
-            }}
-            onblur={() => !search && (searching = false)}
-            aria-label={t('dbTable.toolbar.searchRows')}
-          />
-        {:else}
-          <button class="icon-btn" onclick={() => (searching = true)} aria-label={t('dbTable.toolbar.search')} data-tip={t('dbTable.toolbar.searchRows')}><Icon name="search" size={15} /></button>
-        {/if}
-        {#if view.type !== 'form'}
-        <button
-          class="icon-btn"
-          class:active={activeFilters.length > 0}
-          bind:this={filterBtn}
-          onclick={(e) => (panel = { kind: 'filter', anchor: e.currentTarget as Element })}
-          aria-label={t('dbTable.toolbar.filter')}
-          data-tip={t('dbTable.toolbar.filter')}
-        >
-          <Icon name="filter" size={15} />
-        </button>
-        {/if}
-        {#if view.type !== 'chart' && view.type !== 'calendar' && view.type !== 'form'}
-          <button class="icon-btn" class:active={sorts.length > 0} onclick={(e) => (panel = { kind: 'sort', anchor: e.currentTarget as Element })} aria-label={t('dbTable.toolbar.sort')} data-tip={t('dbTable.toolbar.sort')}>
-            <Icon name="sort" size={15} />
-          </button>
-        {/if}
-        <button
-          class="icon-btn"
-          class:active={activeRules > 0}
-          onclick={(e) => (panel = { kind: 'automations', anchor: e.currentTarget as Element })}
-          aria-label={t('dbTable.toolbar.automations')}
-          data-tip={activeRules ? t('dbTable.toolbar.automationsOn', { count: activeRules }) : t('dbTable.toolbar.automations')}
-        >
-          <Icon name="bolt" size={15} />
-        </button>
-        <button class="icon-btn" bind:this={settingsBtn} onclick={(e) => (panel = { kind: 'settings', anchor: e.currentTarget as Element })} aria-label={t('dbTable.viewSettings')} data-tip={t('dbTable.toolbar.settingsTip')}>
-          <Icon name="sliders" size={15} />
-        </button>
-        {#if view.type !== 'chart' && view.type !== 'form'}
-          <div class="new-group">
-            <button class="btn small primary new" onclick={() => addRow()}><Icon name="plus" size={14} stroke={2.2} /> {t('common.actions.new')}</button>
+    {#if !hideDetails}
+      <div class="bar">
+        <div class="tabs" role="tablist" aria-label={t("dbTable.viewTabs")}>
+          {#each views as v (v.id)}
             <button
-              class="btn small primary new-more"
-              onclick={(e) => (panel = { kind: 'templates', anchor: e.currentTarget as Element })}
-              aria-label={t('dbTable.toolbar.templates')}
-              data-tip={templateCount ? t('dbTable.toolbar.templateCount', { count: templateCount }) : t('dbTable.toolbar.templates')}
+              class="tab"
+              class:on={v.id === view.id}
+              role="tab"
+              aria-selected={v.id === view.id}
+              onclick={() => (v.id === view.id ? openSettings() : show(v))}
+              oncontextmenu={(e) => tabMenu(e, v)}
+              data-tip={v.id === view.id
+                ? t("dbTable.viewSettings")
+                : undefined}
             >
-              <Icon name="chevron-down" size={13} stroke={2.2} />
+              <Icon name={ICONS[v.type]} size={14} />
+              <span>{v.name || VIEW_NAMES[v.type]}</span>
             </button>
-          </div>
-        {/if}
-      </div>
-    </div>
-
-    {#if activeFilters.length || sorts.length || search}
-      <div class="chips">
-        {#each sorts as s (s.prop)}
-          <button class="chip small" onclick={(e) => (panel = { kind: 'sort', anchor: e.currentTarget as Element })}>
-            <Icon name={s.dir === 'asc' ? 'arrow-up' : 'arrow-down'} size={12} />
-            {databases.prop(id, s.prop)?.name}
+          {/each}
+          <button
+            class="icon-btn add-view"
+            onclick={addViewMenu}
+            aria-label={t("dbTable.addView")}
+            data-tip={t("dbTable.addView")}
+            ><Icon name="plus" size={15} /></button
+          >
+        </div>
+        <div class="tools">
+          {#if view.type === "form"}
+            <!-- A form only adds rows. -->
+          {:else if searching || search}
+            <!-- svelte-ignore a11y_autofocus -->
+            <input
+              class="pop-input search"
+              bind:value={search}
+              placeholder={t("dbTable.toolbar.searchRows")}
+              autofocus
+              onkeydown={(e) => {
+                if (e.key === "Escape") {
+                  search = "";
+                  searching = false;
+                }
+              }}
+              onblur={() => !search && (searching = false)}
+              aria-label={t("dbTable.toolbar.searchRows")}
+            />
+          {:else}
+            <button
+              class="icon-btn"
+              onclick={() => (searching = true)}
+              aria-label={t("dbTable.toolbar.search")}
+              data-tip={t("dbTable.toolbar.searchRows")}
+              ><Icon name="search" size={15} /></button
+            >
+          {/if}
+          {#if view.type !== "form"}
+            <button
+              class="icon-btn"
+              class:active={activeFilters.length > 0}
+              bind:this={filterBtn}
+              onclick={(e) =>
+                (panel = {
+                  kind: "filter",
+                  anchor: e.currentTarget as Element,
+                })}
+              aria-label={t("dbTable.toolbar.filter")}
+              data-tip={t("dbTable.toolbar.filter")}
+            >
+              <Icon name="filter" size={15} />
+            </button>
+          {/if}
+          {#if view.type !== "chart" && view.type !== "calendar" && view.type !== "form"}
+            <button
+              class="icon-btn"
+              class:active={sorts.length > 0}
+              onclick={(e) =>
+                (panel = { kind: "sort", anchor: e.currentTarget as Element })}
+              aria-label={t("dbTable.toolbar.sort")}
+              data-tip={t("dbTable.toolbar.sort")}
+            >
+              <Icon name="sort" size={15} />
+            </button>
+          {/if}
+          <button
+            class="icon-btn"
+            class:active={activeRules > 0}
+            onclick={(e) =>
+              (panel = {
+                kind: "automations",
+                anchor: e.currentTarget as Element,
+              })}
+            aria-label={t("dbTable.toolbar.automations")}
+            data-tip={activeRules
+              ? t("dbTable.toolbar.automationsOn", { count: activeRules })
+              : t("dbTable.toolbar.automations")}
+          >
+            <Icon name="bolt" size={15} />
           </button>
-        {/each}
-        {#each activeFilters as r (r.id)}
-          <button class="chip small" onclick={(e) => (panel = { kind: 'filter', anchor: e.currentTarget as Element })}><Icon name="filter" size={12} /> {describe(r)}</button>
-        {/each}
-        {#if activeFilters.length || search}<span class="count">{t('dbTable.shownOfTotal', { shown: result.rows.length, count: total })}</span>{/if}
-        <button
-          class="clear"
-          onclick={() => {
-            databases.updateView(id, view.id, { filters: [], sorts: [] });
-            search = '';
-            searching = false;
-          }}>{t('dbTable.clearFilters')}</button
-        >
+          <button
+            class="icon-btn"
+            bind:this={settingsBtn}
+            onclick={(e) =>
+              (panel = {
+                kind: "settings",
+                anchor: e.currentTarget as Element,
+              })}
+            aria-label={t("dbTable.viewSettings")}
+            data-tip={t("dbTable.toolbar.settingsTip")}
+          >
+            <Icon name="sliders" size={15} />
+          </button>
+          {#if view.type !== "chart" && view.type !== "form"}
+            <div class="new-group">
+              <button class="btn small primary new" onclick={() => addRow()}
+                ><Icon name="plus" size={14} stroke={2.2} />
+                {t("common.actions.new")}</button
+              >
+              <button
+                class="btn small primary new-more"
+                onclick={(e) =>
+                  (panel = {
+                    kind: "templates",
+                    anchor: e.currentTarget as Element,
+                  })}
+                aria-label={t("dbTable.toolbar.templates")}
+                data-tip={templateCount
+                  ? t("dbTable.toolbar.templateCount", { count: templateCount })
+                  : t("dbTable.toolbar.templates")}
+              >
+                <Icon name="chevron-down" size={13} stroke={2.2} />
+              </button>
+            </div>
+          {/if}
+        </div>
       </div>
+
+      {#if activeFilters.length || sorts.length || search}
+        <div class="chips">
+          {#each sorts as s (s.prop)}
+            <button
+              class="chip small"
+              onclick={(e) =>
+                (panel = { kind: "sort", anchor: e.currentTarget as Element })}
+            >
+              <Icon
+                name={s.dir === "asc" ? "arrow-up" : "arrow-down"}
+                size={12}
+              />
+              {databases.prop(id, s.prop)?.name}
+            </button>
+          {/each}
+          {#each activeFilters as r (r.id)}
+            <button
+              class="chip small"
+              onclick={(e) =>
+                (panel = {
+                  kind: "filter",
+                  anchor: e.currentTarget as Element,
+                })}><Icon name="filter" size={12} /> {describe(r)}</button
+            >
+          {/each}
+          {#if activeFilters.length || search}<span class="count"
+              >{t("dbTable.shownOfTotal", {
+                shown: result.rows.length,
+                count: total,
+              })}</span
+            >{/if}
+          <button
+            class="clear"
+            onclick={() => {
+              databases.updateView(id, view.id, { filters: [], sorts: [] });
+              search = "";
+              searching = false;
+            }}>{t("dbTable.clearFilters")}</button
+          >
+        </div>
+      {/if}
     {/if}
 
-    <div class="view-body" class:pad={!embedded} class:edge={!embedded && (view.type === 'table' || view.type === 'board')}>
+    <div
+      class="view-body"
+      class:pad={!embedded}
+      class:edge={!embedded && (view.type === "table" || view.type === "board")}
+    >
       {#key view.id}
         {#if !ready && !databases.showsEarly(id, view, search)}
-          <div class="reading">{t('dbTable.loadingRows')}</div>
-        {:else if view.type === 'table'}
-          <TableView bind:this={table} dbId={id} {view} rows={result.rows} groups={result.groups} onfilter={filterOn} />
-        {:else if view.type === 'board'}
-          <BoardView dbId={id} {view} groups={result.groups} onsettings={openSettings} />
-        {:else if view.type === 'gallery'}
+          <div class="reading">{t("dbTable.loadingRows")}</div>
+        {:else if view.type === "table"}
+          <TableView
+            bind:this={table}
+            dbId={id}
+            {view}
+            rows={result.rows}
+            groups={result.groups}
+            {hideDetails}
+            onfilter={filterOn}
+          />
+        {:else if view.type === "board"}
+          <BoardView
+            dbId={id}
+            {view}
+            groups={result.groups}
+            onsettings={openSettings}
+          />
+        {:else if view.type === "gallery"}
           <GalleryView dbId={id} {view} rows={result.rows} />
-        {:else if view.type === 'list'}
-          <ListView dbId={id} {view} rows={result.rows} groups={result.groups} />
-        {:else if view.type === 'calendar'}
-          <CalendarView dbId={id} {view} rows={result.rows} onsettings={openSettings} />
-        {:else if view.type === 'chart'}
-          <ChartView dbId={id} {view} rows={result.rows} onsettings={openSettings} />
-        {:else if view.type === 'timeline'}
-          <TimelineView dbId={id} {view} rows={result.rows} onsettings={openSettings} />
-        {:else if view.type === 'form'}
+        {:else if view.type === "list"}
+          <ListView
+            dbId={id}
+            {view}
+            rows={result.rows}
+            groups={result.groups}
+            {hideDetails}
+          />
+        {:else if view.type === "calendar"}
+          <CalendarView
+            dbId={id}
+            {view}
+            rows={result.rows}
+            onsettings={openSettings}
+          />
+        {:else if view.type === "chart"}
+          <ChartView
+            dbId={id}
+            {view}
+            rows={result.rows}
+            onsettings={openSettings}
+          />
+        {:else if view.type === "timeline"}
+          <TimelineView
+            dbId={id}
+            {view}
+            rows={result.rows}
+            onsettings={openSettings}
+          />
+        {:else if view.type === "form"}
           <FormView dbId={id} {view} />
         {/if}
       {/key}
     </div>
     {#if dropping}
-      <div class="drop-hint"><Icon name="upload" size={18} /> {t('dbTable.dropCsv')}</div>
+      <div class="drop-hint">
+        <Icon name="upload" size={18} />
+        {t("dbTable.dropCsv")}
+      </div>
     {/if}
   </section>
 
@@ -464,20 +922,39 @@
     <Popover
       anchor={panel.anchor}
       align="end"
-      width={panel.kind === 'settings' ? 300 : panel.kind === 'filter' ? 440 : panel.kind === 'templates' ? 280 : panel.kind === 'automations' ? 420 : 360}
+      width={panel.kind === "settings"
+        ? 300
+        : panel.kind === "filter"
+          ? 440
+          : panel.kind === "templates"
+            ? 280
+            : panel.kind === "automations"
+              ? 420
+              : 360}
       onclose={() => (panel = null)}
       label={t(PANEL_LABELS[panel.kind])}
     >
-      {#if panel.kind === 'templates'}
-        <TemplatesPanel dbId={id} {view} onpick={(tpl) => void addRow(tpl)} onclose={() => (panel = null)} />
-      {:else if panel.kind === 'automations'}
+      {#if panel.kind === "templates"}
+        <TemplatesPanel
+          dbId={id}
+          {view}
+          onpick={(tpl) => void addRow(tpl)}
+          onclose={() => (panel = null)}
+        />
+      {:else if panel.kind === "automations"}
         <AutomationsPanel dbId={id} />
-      {:else if panel.kind === 'filter'}
+      {:else if panel.kind === "filter"}
         <FilterPanel dbId={id} {view} />
-      {:else if panel.kind === 'sort'}
+      {:else if panel.kind === "sort"}
         <SortPanel dbId={id} {view} />
       {:else}
-        <ViewSettings dbId={id} {view} onclose={() => (panel = null)} onswitch={(v) => show(v)} />
+        <ViewSettings
+          dbId={id}
+          {view}
+          totalViews={views.length}
+          onclose={() => (panel = null)}
+          onswitch={(v) => show(v)}
+        />
       {/if}
     </Popover>
   {/if}
@@ -530,6 +1007,13 @@
   }
   .db-icon:hover {
     background: var(--fill);
+  }
+  .static-icon {
+    color: var(--accent);
+  }
+  .static-icon:hover {
+    background: transparent;
+    cursor: default;
   }
   .head-tools {
     position: absolute;
@@ -625,7 +1109,7 @@
     color: var(--text);
   }
   .tab.on::after {
-    content: '';
+    content: "";
     position: absolute;
     left: 8px;
     right: 8px;
@@ -638,6 +1122,10 @@
     width: 26px;
     height: 26px;
     color: var(--text-3);
+    transition: color var(--dur-fast) var(--ease);
+  }
+  .add-view:hover {
+    color: var(--text);
   }
   .tools {
     flex: none;
@@ -668,7 +1156,8 @@
     justify-content: center;
     border-top-left-radius: 0;
     border-bottom-left-radius: 0;
-    box-shadow: inset 1px 0 0 color-mix(in srgb, var(--on-accent, #fff) 25%, transparent);
+    box-shadow: inset 1px 0 0
+      color-mix(in srgb, var(--on-accent, #fff) 25%, transparent);
   }
   .chips {
     display: flex;
@@ -714,25 +1203,61 @@
   .emb-head {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 4px;
     margin-bottom: 2px;
   }
-  .emb-title {
+  .emb-new-group {
+    margin-left: auto;
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 4px 6px 4px 2px;
+  }
+  .emb-title {
+    display: inline-block;
+    padding: 3px 6px;
     border-radius: var(--r-sm);
-    font-size: 17px;
+    font-size: 16px;
     font-weight: var(--fw-650);
     letter-spacing: -0.012em;
     color: var(--text);
+    outline: none;
+    min-width: 48px;
+    transition: background-color var(--dur-fast) var(--ease);
   }
-  .emb-title:hover {
+  .emb-title:hover,
+  .emb-title:focus {
     background: var(--fill);
   }
-  .emb-title :global(.icon) {
-    color: var(--text-2);
+  .emb-title:empty::before {
+    content: attr(data-placeholder);
+    color: var(--text-3);
+  }
+  .emb-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--dur-fast) var(--ease);
+  }
+  .emb-head:hover .emb-actions,
+  .emb-actions:focus-within:has(:focus-visible) {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .emb-action {
+    display: inline-grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    color: var(--text-3);
+    border-radius: var(--r-sm);
+    transition:
+      color var(--dur-fast) var(--ease),
+      background-color var(--dur-fast) var(--ease);
+  }
+  .emb-action:hover {
+    color: var(--text);
+    background: var(--fill);
   }
   .emoji {
     font-size: 18px;

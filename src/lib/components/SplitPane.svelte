@@ -14,6 +14,7 @@
   import DatabaseView from '../db/DatabaseView.svelte';
   import { api } from '../api';
   import { databases } from '../databases.svelte';
+  import { savePageScroll, restorePageScroll } from '../page-scroll';
   import { split } from '../split.svelte';
   import { store } from '../store.svelte';
   import { relativeTime } from '../time';
@@ -34,6 +35,13 @@
   const showingKind = $derived(showing?.kind);
   const showingRoom = $derived(showing?.sharedRoom ?? null);
 
+  let restoringScroll = false;
+  function onSideScroll() {
+    if (!restoringScroll && showingId && showingKind !== 'database' && scroller) {
+      savePageScroll(showingId, scroller.scrollTop);
+    }
+  }
+
   // Load the page (with its body) whenever what the pane shows changes.
   $effect(() => {
     const id = showingId;
@@ -43,19 +51,31 @@
       return;
     }
     let cancelled = false;
+    restoringScroll = true;
     void (async () => {
       try {
         await store.flush();
         const full = await api.getPage(id);
         if (cancelled) return;
         page = full;
-        if (scroller) scroller.scrollTop = 0;
+        await tick();
+        requestAnimationFrame(() => {
+          if (cancelled) return;
+          restorePageScroll(scroller, id);
+          setTimeout(() => {
+            if (cancelled) return;
+            restorePageScroll(scroller, id);
+            restoringScroll = false;
+          }, 50);
+        });
       } catch (e) {
         if (!cancelled) ui.error(e);
+        restoringScroll = false;
       }
     })();
     return () => {
       cancelled = true;
+      restoringScroll = false;
     };
   });
 
@@ -116,7 +136,7 @@
     </div>
   </header>
 
-  <div class="pane-scroller" bind:this={scroller} use:paneSize>
+  <div class="pane-scroller" bind:this={scroller} use:paneSize onscroll={onSideScroll}>
     {#if showing?.kind === 'database'}
       {#if databases.loaded}
         {#key showing.id}<DatabaseView id={showing.id} />{/key}

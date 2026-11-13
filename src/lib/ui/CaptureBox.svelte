@@ -1,11 +1,9 @@
 <script lang="ts">
   import { MOD } from '../platform';
-  /** Type something, pick what it is, press Enter. Used on Home and in the capture sheet. */
+  /** Type something, press Enter. Used on Home and in the capture sheet. */
   import { onMount } from 'svelte';
   import Icon from '../components/Icon.svelte';
-  import Segmented from './Segmented.svelte';
-  import { capture, type CaptureKind } from '../capture';
-  import { clock } from '../clock.svelte';
+  import { capture } from '../capture';
   import { t } from '../i18n';
   import Rich from '../i18n/Rich.svelte';
 
@@ -16,24 +14,8 @@
     onsaved,
   }: { text?: string; autofocus?: boolean; inline?: boolean; onsaved?: () => void } = $props();
 
-  let kind = $state<CaptureKind>('todo');
-  let date = $state('');
-  let time = $state('');
   let saving = $state(false);
   let input = $state<HTMLTextAreaElement>();
-
-  const kinds: { value: CaptureKind; label: string; icon: string }[] = [
-    { value: 'todo', label: t('planner.capture.kind.todo'), icon: 'todo' },
-    { value: 'note', label: t('planner.capture.kind.note'), icon: 'note' },
-    { value: 'assignment', label: t('planner.capture.kind.assignment'), icon: 'assignment' },
-    { value: 'event', label: t('planner.capture.kind.event'), icon: 'calendar' },
-  ];
-  const placeholders: Record<CaptureKind, string> = {
-    todo: t('planner.capture.placeholder.todo'),
-    note: t('planner.capture.placeholder.note'),
-    assignment: t('planner.capture.placeholder.assignment'),
-    event: t('planner.capture.placeholder.event'),
-  };
 
   onMount(() => {
     if (autofocus) input?.focus();
@@ -50,20 +32,17 @@
   export async function save() {
     if (saving || !text.trim()) return;
     saving = true;
-    const ok = await capture(kind, text, { date: date || (kind === 'event' ? clock.today : ''), time });
+    const ok = await capture('note', text);
     saving = false;
     if (ok) {
       text = '';
-      date = '';
-      time = '';
       onsaved?.();
       input?.focus();
     }
   }
 
   function onKey(e: KeyboardEvent) {
-    // Notes can span lines; everything else saves on Enter.
-    if (e.key === 'Enter' && !(e.shiftKey && kind === 'note')) {
+    if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       void save();
     }
@@ -71,33 +50,8 @@
 </script>
 
 <div class="capture" class:inline>
-  <div class="top">
-    <Segmented
-      options={kinds}
-      value={kind}
-      onchange={(v) => {
-        kind = v;
-        // Keep typing where you were after picking a type.
-        input?.focus();
-      }}
-      label={t('planner.capture.kindLabel')}
-    />
-    {#if kind === 'assignment' || kind === 'event'}
-      <div class="when">
-        <label class="field date" data-tip={kind === 'event' ? t('planner.capture.eventDateTip') : t('planner.dueDate')}>
-          <input type="date" bind:value={date} aria-label={t('planner.capture.date')} />
-        </label>
-        <label class="field time" data-tip={t('planner.capture.timeTip')}>
-          <input type="time" bind:value={time} aria-label={t('planner.capture.time')} />
-        </label>
-      </div>
-    {/if}
-  </div>
   <div class="entry">
-    <textarea bind:this={input} bind:value={text} rows="1" placeholder={placeholders[kind]} spellcheck="true" onkeydown={onKey}></textarea>
-    {#if inline}
-      <button class="btn small primary" onclick={save} disabled={!text.trim() || saving}>{t('common.actions.save')}</button>
-    {/if}
+    <textarea bind:this={input} bind:value={text} rows="1" placeholder={t('planner.capture.placeholder.note')} spellcheck="true" onkeydown={onKey}></textarea>
   </div>
   {#if inline}
     <p class="hint">
@@ -112,23 +66,7 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-  }
-  .top {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .when {
-    display: flex;
-    gap: 6px;
-  }
-  .field.date {
-    width: 148px;
-  }
-  .field.time {
-    width: 120px;
+    padding-top: 2px;
   }
   .entry {
     display: flex;

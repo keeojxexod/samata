@@ -1,0 +1,58 @@
+{
+  "head": {
+    "changeIcon": "Изменить значок",
+    "addIcon": "Добавить значок",
+    "addTag": "Добавить тег"
+  },
+  "starters": {
+    "region": "Начать страницу",
+    "startWith": "Начать с",
+    "database": "База данных",
+    "databaseHint": "Таблица, доска или список на этой странице"
+  },
+  "menu": {
+    "addToFavorites": "Добавить в избранное",
+    "removeFromFavorites": "Удалить из избранного",
+    "openInNewTab": "Открыть в новой вкладке",
+    "modClick": "{mod}+клик",
+    "altClick": "Alt+клик",
+    "duplicateWithRows": "вместе со строками",
+    "exportCsv": "Экспорт в CSV",
+    "saveAsTemplate": "Сохранить как шаблон",
+    "newRowFromTemplate": "Создать строку из шаблона",
+    "fullWidth": "Широкий формат",
+    "showBacklinks": "Показать обратные ссылки",
+    "hideBacklinks": "Скрыть обратные ссылки",
+    "copyAsMarkdown": "Копировать как Markdown",
+    "exportPdf": "Экспорт в PDF",
+    "exportWord": "Экспорт в Word",
+    "exportMarkdown": "Экспорт в Markdown",
+    "databaseInfo": {
+      "one": "{count} строка · создано {date}",
+      "few": "{count} строки · создано {date}",
+      "many": "{count} строк · создано {date}",
+      "other": "{count} строк · создано {date}"
+    },
+    "pageInfo": {
+      "one": "{count} слово · создано {date}",
+      "few": "{count} слова · создано {date}",
+      "many": "{count} слов · создано {date}",
+      "other": "{count} слов · создано {date}"
+    }
+  },
+  "copiedAsMarkdown": "Скопировано в формате Markdown",
+  "savedToDownloads": "Файл {file} сохранён в Загрузки",
+  "showInFolder": "Показать в папке",
+  "item": {
+    "openNotesPage": "Открыть страницу заметок",
+    "createNotesPage": "Создать страницу заметок"
+  },
+  "tag": {
+    "rename": "Переименовать тег",
+    "delete": "Удалить тег",
+    "renameTitle": "Переименовать #{name}",
+    "deleteTitle": "Удалить #{name}",
+    "deleteConfirm": "Удалить #{name}? Тег будет убран со всех страниц."
+  }
+}
+

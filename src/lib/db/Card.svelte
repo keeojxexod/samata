@@ -4,6 +4,7 @@
   import { untrack } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import Value from './Value.svelte';
+  import { split } from '../split.svelte';
   import { databases } from '../databases.svelte';
   import { fileUrl, normalizeFileUrl } from '../api';
   import { library } from '../library.svelte';
@@ -35,7 +36,7 @@
 
   /** What shows under the title: chosen properties, or the first few filled in. */
   const shown = $derived.by((): Property[] => {
-    const props = databases.props(dbId);
+    const props = databases.viewProps(dbId);
     const chosen = view.config.shown;
     const filled = (p: Property) => {
       const v = databases.get(row, p);
@@ -75,13 +76,22 @@
     ondone?.();
   }
 
+  function openRow() {
+    if (editTitle) return;
+    if (view.config.openInSidePanel) {
+      split.show(row.id);
+    } else {
+      store.open(row.id);
+    }
+  }
+
   function menu(e: MouseEvent) {
     e.preventDefault();
     ui.openMenu({
       x: e.clientX,
       y: e.clientY,
       items: [
-        { label: t('common.actions.open'), icon: 'expand', action: () => store.open(row.id) },
+        { label: t('common.actions.open'), icon: 'expand', action: openRow },
         { label: t('common.actions.duplicate'), icon: 'copy', action: () => void databases.duplicateRows([row.id]) },
         { separator: true },
         { label: t('common.actions.delete'), icon: 'trash', danger: true, action: () => void databases.deleteRows([row.id]) },
@@ -91,7 +101,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
-<div class="card" role="button" tabindex="0" onclick={() => !editTitle && store.open(row.id)} onkeydown={(e) => e.key === 'Enter' && !editTitle && store.open(row.id)} oncontextmenu={menu}>
+<div class="card" role="button" tabindex="0" onclick={openRow} onfocus={() => { if (view.config.openInSidePanel && !editTitle) split.show(row.id); }} onkeydown={(e) => e.key === 'Enter' && openRow()} oncontextmenu={menu}>
   {#if picture}
     <div class="cover"><img src={picture} alt="" loading="lazy" draggable="false" /></div>
   {/if}
@@ -112,7 +122,11 @@
       />
     {:else}
       <div class="title">
-        {#if page?.icon}<span class="emoji"><PageIcon icon={page.icon} /></span>{/if}
+        {#if page?.icon}
+          <span class="emoji"><PageIcon icon={page.icon} /></span>
+        {:else}
+          <span class="glyph"><Icon name={page?.kind === 'database' ? 'database' : 'page'} size={14} /></span>
+        {/if}
         <span class:untitled={!page?.title}>{page?.title || t('common.untitled')}</span>
       </div>
     {/if}
@@ -192,6 +206,13 @@
   }
   .emoji {
     flex: none;
+  }
+  .title .glyph {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    color: var(--text-3);
+    margin-top: 1px;
   }
   .untitled {
     color: var(--text-3);

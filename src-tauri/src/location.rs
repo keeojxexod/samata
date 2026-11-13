@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 const FILE: &str = "location.json";
-const DB: &str = "thoughtdesk.db";
+pub const DB: &str = "samata.db";
+pub const LEGACY_DB: &str = "thoughtdesk.db";
 
 #[derive(Serialize, Deserialize)]
 struct Stored {
@@ -64,26 +65,26 @@ pub fn remember(default_dir: &Path, dir: Option<&Path>) -> Result<()> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FolderState {
-    /// It has a Thought Desk workspace already.
+    /// It has a Samata workspace already.
     pub has_notes: bool,
     /// When that workspace was last changed (ms).
     pub modified: Option<i64>,
 }
 
 pub fn inspect(dir: &Path) -> FolderState {
-    let modified = [DB, "thoughtdesk.db-wal"]
+    let modified = [DB, "samata.db-wal", LEGACY_DB, "thoughtdesk.db-wal"]
         .iter()
         .filter_map(|name| std::fs::metadata(dir.join(name)).ok()?.modified().ok())
         .max()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_millis() as i64);
-    FolderState { has_notes: dir.join(DB).is_file(), modified }
+    FolderState { has_notes: dir.join(DB).is_file() || dir.join(LEGACY_DB).is_file(), modified }
 }
 
 /// Moves a workspace already in `dir` into a dated folder inside it, so a
 /// copy can take its place without anything being lost.
 fn set_aside(dir: &Path) -> Result<()> {
-    let names = [DB, "thoughtdesk.db-wal", "thoughtdesk.db-shm", "files"];
+    let names = [DB, "samata.db-wal", "samata.db-shm", LEGACY_DB, "thoughtdesk.db-wal", "thoughtdesk.db-shm", "files"];
     if !names.iter().any(|n| dir.join(n).exists()) {
         return Ok(());
     }

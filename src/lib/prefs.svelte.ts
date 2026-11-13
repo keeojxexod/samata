@@ -3,6 +3,7 @@
 import { ACCENTS, PALETTES, type Accent, type Palette } from './colors';
 import type { ShortcutId } from './shortcuts.svelte';
 import { oklchHex, parseHex, textOn } from './color-math';
+import { api } from './api';
 
 /** A colour theme made on the wheel: a hue and how strongly it tints. */
 export interface CustomTheme {
@@ -173,6 +174,12 @@ function read(): Stored {
       if (!['small', 'default', 'large', 'xlarge'].includes(stored.textSize)) stored.textSize = 'default';
       delete (stored as { smallText?: boolean }).smallText;
       if (typeof stored.zoom !== 'number' || !(stored.zoom >= 0.5 && stored.zoom <= 3)) stored.zoom = 1;
+      if (stored.shortcuts) {
+        if (stored.shortcuts.goHome === 'Mod+Digit1') delete stored.shortcuts.goHome;
+        if (stored.shortcuts.goCalendar === 'Mod+Digit2') delete stored.shortcuts.goCalendar;
+        if (stored.shortcuts.goFiles === 'Mod+Digit3') delete stored.shortcuts.goFiles;
+        if (stored.shortcuts.goEntries === 'Mod+Digit4') delete stored.shortcuts.goEntries;
+      }
       return stored;
     }
   } catch {
@@ -279,7 +286,26 @@ class Prefs {
 
 export const prefs = new Prefs();
 
-darkQuery.addEventListener('change', (e) => (prefs.systemDark = e.matches));
+export async function syncSystemTheme() {
+  try {
+    const t = await api.getSystemTheme();
+    if (t === 'light' || t === 'dark') {
+      prefs.systemDark = t === 'dark';
+    }
+  } catch {
+    prefs.systemDark = darkQuery.matches;
+  }
+}
+void syncSystemTheme();
+
+window.addEventListener('td:system-theme', (e: Event) => {
+  const detail = (e as CustomEvent<string>).detail;
+  if (detail === 'light' || detail === 'dark') {
+    prefs.systemDark = detail === 'dark';
+  }
+});
+
+darkQuery.addEventListener('change', () => void syncSystemTheme());
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 

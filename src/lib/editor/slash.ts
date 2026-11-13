@@ -6,9 +6,11 @@ import { comboLabel } from '../shortcuts.svelte';
 import { planner } from '../planner.svelte';
 import { store } from '../store.svelte';
 import { ui } from '../ui.svelte';
-import { databases } from '../databases.svelte';
+import { databases, VIEW_NAMES, createDefaultView, ALL_PAGES_DB_ID } from '../databases.svelte';
+import { shortId } from '../db/schema';
+import type { DbView } from '../types';
 import { insertFiles, insertImage, pickImageFile } from './images';
-import { rank, suggestionRenderer, type MenuEntry } from './suggestion.svelte';
+import { rank, suggestionRenderer, slashPluginKey, shouldShowSuggestion, type MenuEntry } from './suggestion.svelte';
 import { iconText } from '../page-icon';
 import { searchText, t } from '../i18n';
 import { fmt } from '../i18n/format';
@@ -21,8 +23,8 @@ function caretRect(editor: Editor): DOMRect {
   return new DOMRect(c.left, c.top, 0, c.bottom - c.top);
 }
 
-/** Inserts an inline link to a just-created assignment or event. */
-function linkCreated(editor: Editor, kind: 'assignment' | 'event') {
+/** Inserts an inline link to a just-created event. */
+function linkCreated(editor: Editor, kind: 'event') {
   return (id: string) => {
     if (editor.isDestroyed) return;
     editor
@@ -33,14 +35,13 @@ function linkCreated(editor: Editor, kind: 'assignment' | 'event') {
   };
 }
 
-type SlashGroup = 'basic' | 'media' | 'planner' | 'pages' | 'study' | 'inline';
+type SlashGroup = 'basic' | 'media' | 'planner' | 'pages' | 'inline';
 /** The "/" menu's sections and what each is called. */
 export const SLASH_GROUP_LABELS: Record<SlashGroup, string> = {
   basic: t('editor.slash.group.basic'),
   media: t('editor.slash.group.media'),
   planner: t('editor.slash.group.planner'),
   pages: t('editor.slash.group.pages'),
-  study: t('editor.slash.group.study'),
   inline: t('editor.slash.group.inline'),
 };
 
@@ -164,26 +165,6 @@ const ITEMS: (MenuEntry & { group: SlashGroup })[] = [
     run: (e, r) => clear(e, r).setCodeBlock().run(),
   },
   {
-    id: 'math',
-    group: 'basic',
-    title: t('editor.slash.math.title'),
-    description: t('editor.slash.math.description'),
-    icon: 'sigma',
-    hint: '$$',
-    keywords: searchText('editor.slash.math.title', 'editor.slash.math.keywords'),
-    run: (e, r) => clear(e, r).insertMathBlock().run(),
-  },
-  {
-    id: 'inline-math',
-    group: 'basic',
-    title: t('editor.slash.inlineMath.title'),
-    description: t('editor.slash.inlineMath.description'),
-    icon: 'function',
-    hint: comboLabel('Mod+Shift+KeyE'),
-    keywords: searchText('editor.slash.inlineMath.title', 'editor.slash.inlineMath.keywords'),
-    run: (e, r) => clear(e, r).insertInlineMath().run(),
-  },
-  {
     id: 'table',
     group: 'basic',
     title: t('editor.slash.table.title'),
@@ -214,18 +195,6 @@ const ITEMS: (MenuEntry & { group: SlashGroup })[] = [
     run: (e, r) => {
       clear(e, r).run();
       ui.pickFile(caretRect(e), (files) => insertFiles(e, files));
-    },
-  },
-  {
-    id: 'assignment',
-    group: 'planner',
-    title: t('editor.slash.assignment.title'),
-    description: t('editor.slash.assignment.description'),
-    icon: 'assignment',
-    keywords: searchText('editor.slash.assignment.title', 'editor.slash.assignment.keywords'),
-    run: (e, r) => {
-      clear(e, r).run();
-      ui.assignmentSheet = { id: null, draft: {}, onCreated: linkCreated(e, 'assignment') };
     },
   },
   {
@@ -274,7 +243,10 @@ const ITEMS: (MenuEntry & { group: SlashGroup })[] = [
       ui.newDatabase = {
         parentId: store.currentId,
         onCreated: (id) => {
-          if (!e.isDestroyed) e.chain().focus().insertContent([{ type: 'databaseBlock', attrs: { id } }, { type: 'paragraph' }]).run();
+          if (!e.isDestroyed) {
+            const initialView = createDefaultView(id);
+            e.chain().focus().insertContent([{ type: 'databaseBlock', attrs: { id, view: initialView.id, views: [initialView] } }, { type: 'paragraph' }]).run();
+          }
         },
       };
     },
@@ -298,10 +270,13 @@ const ITEMS: (MenuEntry & { group: SlashGroup })[] = [
               { header: t('editor.slash.linkedDatabase.menuHeader') },
               ...list.map((d) => ({
                 label: d.title || t('common.untitledDatabase'),
-                icon: 'database',
+                icon: d.id === ALL_PAGES_DB_ID ? 'table' : 'database',
                 hint: iconText(d.icon) || undefined,
                 action: () => {
-                  if (!e.isDestroyed) e.chain().focus().insertContent([{ type: 'databaseBlock', attrs: { id: d.id } }, { type: 'paragraph' }]).run();
+                  if (!e.isDestroyed) {
+                    const initialView = createDefaultView(d.id);
+                    e.chain().focus().insertContent([{ type: 'databaseBlock', attrs: { id: d.id, view: initialView.id, views: [initialView] } }, { type: 'paragraph' }]).run();
+                  }
                 },
               })),
             ]
@@ -318,15 +293,6 @@ const ITEMS: (MenuEntry & { group: SlashGroup })[] = [
     hint: '@',
     keywords: searchText('editor.slash.link.title', 'editor.slash.link.keywords'),
     run: (e, r) => clear(e, r).insertContent('@').run(),
-  },
-  {
-    id: 'flashcard',
-    group: 'study',
-    title: t('editor.slash.flashcard.title'),
-    description: t('editor.slash.flashcard.description'),
-    icon: 'cards',
-    keywords: searchText('editor.slash.flashcard.title', 'editor.slash.flashcard.keywords'),
-    run: (e, r) => clear(e, r).insertFlashcard().run(),
   },
   {
     id: 'date',
@@ -350,12 +316,16 @@ export const SlashCommand = Extension.create({
     return [
       Suggestion<MenuEntry, MenuEntry>({
         editor: this.editor,
-        pluginKey: new PluginKey('slashCommand'),
+        pluginKey: slashPluginKey,
         char: '/',
+        allowSpaces: false,
+        shouldKeepDismissed: ({ match, dismissedRange }) => match.range.from === dismissedRange.from,
         allow: ({ state, range }) => {
           const $from = state.doc.resolve(range.from);
           return $from.parent.type.name !== 'codeBlock' && !$from.parent.type.spec.code;
         },
+        shouldShow: ({ editor, transaction, range }) =>
+          shouldShowSuggestion(slashPluginKey, editor, transaction, range),
         items: ({ query }) =>
           query ? rank(SLASH_ITEMS, query, 12).map((i) => ({ ...i, group: undefined })) : SLASH_ITEMS,
         command: ({ editor, range, props }) => props.run(editor, range),

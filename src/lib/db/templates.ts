@@ -30,7 +30,12 @@ const opts = (...list: [string, string, string?][]): SelectOption[] =>
   list.map(([id, name, color]) => ({ id, name, color: color ?? 'gray' }));
 
 function make(key: string, name: string, icon: string, description: string, title: string, props: P[], views: V[]): Template {
-  const pk = keysBetween(null, null, props.length + 1);
+  const allProps: P[] = [
+    ...props,
+    ['created', t('database.types.created'), 'created'],
+    ['edited', t('database.types.edited'), 'edited'],
+  ];
+  const pk = keysBetween(null, null, allProps.length + 1);
   const vk = keysBetween(null, null, views.length);
   return {
     key,
@@ -39,9 +44,15 @@ function make(key: string, name: string, icon: string, description: string, titl
     description,
     properties: [
       { id: 'title', name: title, type: 'title', config: {}, sortKey: pk[0] },
-      ...props.map(([id, n, type, config], i) => ({ id, name: n, type, config: config ?? {}, sortKey: pk[i + 1] })),
+      ...allProps.map(([id, n, type, config], i) => ({ id, name: n, type, config: config ?? {}, sortKey: pk[i + 1] })),
     ],
-    views: views.map(([id, n, type, config], i) => ({ id, name: n, type, config: config ?? {}, sortKey: vk[i] })),
+    views: views.map(([id, n, type, config], i) => {
+      const conf = { ...(config ?? {}) };
+      if (type === 'table') {
+        conf.hidden = [...new Set([...(conf.hidden ?? []), 'created', 'edited'])];
+      }
+      return { id, name: n, type, config: conf, sortKey: vk[i] };
+    }),
   };
 }
 
@@ -79,7 +90,7 @@ export const TEMPLATES: Template[] = [
       ['status', t('database.templates.tasks.props.status'), 'status', { options: STATUS_OPTIONS.map((o) => ({ ...o })) }],
       ['due', t('database.templates.tasks.props.due'), 'date', { onCalendar: true }],
       ['priority', t('database.templates.tasks.props.priority'), 'select', { options: priority }],
-      ['course', t('common.course'), 'course'],
+      ['tags', t('common.tags'), 'tags'],
     ],
     [
       ['board', t('database.viewNames.board'), 'board', { group: 'status' }],
@@ -136,7 +147,7 @@ export const TEMPLATES: Template[] = [
             ['fiction', t('database.templates.reading.options.fiction'), 'purple'],
             ['science', t('database.templates.reading.options.science'), 'teal'],
             ['history', t('database.templates.reading.options.history'), 'orange'],
-            ['course', t('database.templates.reading.options.forClass'), 'blue'],
+            ['nonfiction', 'Non-fiction', 'blue'],
           ),
         },
       ],
@@ -181,35 +192,6 @@ export const TEMPLATES: Template[] = [
       ],
       ['calendar', t('database.viewNames.calendar'), 'calendar', { dateProp: 'date' }],
       ['all', t('database.templates.habits.views.allDays'), 'table', { sorts: [{ prop: 'date', dir: 'desc' }] }],
-    ],
-  ),
-  make(
-    'study',
-    t('database.templates.study.name'),
-    lineIcon('clock', 'yellow'),
-    t('database.templates.study.description'),
-    t('database.templates.study.props.title'),
-    [
-      ['course', t('common.course'), 'course'],
-      ['date', t('database.templates.study.props.date'), 'date'],
-      ['minutes', t('database.templates.study.props.minutes'), 'number'],
-      [
-        'focus',
-        t('database.templates.study.props.focus'),
-        'select',
-        {
-          options: opts(
-            ['low', t('database.templates.study.options.low'), 'gray'],
-            ['ok', t('database.templates.study.options.ok'), 'yellow'],
-            ['deep', t('database.templates.study.options.deep'), 'green'],
-          ),
-        },
-      ],
-    ],
-    [
-      ['table', t('database.templates.study.views.log'), 'table', { sorts: [{ prop: 'date', dir: 'desc' }], calc: { minutes: 'sum' } }],
-      ['chart', t('database.templates.study.views.minutesPerCourse'), 'chart', { chart: { kind: 'bar', x: 'course', agg: 'sum', y: 'minutes' } }],
-      ['calendar', t('database.viewNames.calendar'), 'calendar', { dateProp: 'date' }],
     ],
   ),
   make(
@@ -285,13 +267,13 @@ export const TEMPLATES: Template[] = [
     [
       ['email', t('database.templates.contacts.props.email'), 'email'],
       ['phone', t('database.templates.contacts.props.phone'), 'phone'],
-      ['course', t('common.course'), 'course'],
+      ['company', 'Company', 'text'],
       ['birthday', t('database.templates.contacts.props.birthday'), 'date'],
       ['tags', t('common.tags'), 'tags'],
     ],
     [
       ['table', t('database.templates.contacts.views.everyone'), 'table'],
-      ['gallery', t('database.templates.contacts.views.cards'), 'gallery', { shown: ['email', 'course'] }],
+      ['gallery', t('database.templates.contacts.views.cards'), 'gallery', { shown: ['email', 'company'] }],
     ],
   ),
   make(

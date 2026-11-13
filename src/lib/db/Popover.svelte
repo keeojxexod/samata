@@ -1,6 +1,10 @@
 <script lang="ts" module>
   /** Open popovers, innermost last: Esc closes only the top one. */
-  const stack: symbol[] = [];
+  interface PopoverEntry {
+    id: symbol;
+    el: HTMLElement;
+  }
+  const stack: PopoverEntry[] = [];
 </script>
 
 <script lang="ts">
@@ -39,6 +43,20 @@
   const me = Symbol('popover');
   let el: HTMLDivElement;
   let pos = $state({ left: -9999, top: -9999, origin: 'top left' });
+  let stackIndex = $state(0);
+
+  function portal(node: HTMLElement) {
+    if (typeof document !== 'undefined') {
+      document.body.appendChild(node);
+    }
+    return {
+      destroy() {
+        if (node.parentElement) {
+          node.parentElement.removeChild(node);
+        }
+      },
+    };
+  }
 
   function place() {
     if (!el) return;
@@ -52,7 +70,11 @@
     let origin: string;
     if (side === 'right') {
       left = a.right + 4;
-      if (left + r.width > vw - 8) left = a.left - r.width - 4;
+      if (left + r.width > vw - 8) {
+        const parentPop = anchor instanceof Element ? anchor.closest('.popover') : null;
+        const popLeft = parentPop ? parentPop.getBoundingClientRect().left : a.left;
+        left = popLeft - r.width - 4;
+      }
       top = Math.min(a.top - 4, vh - r.height - 8);
       origin = 'top left';
     } else {
@@ -72,19 +94,21 @@
   }
 
   onMount(() => {
-    stack.push(me);
+    stack.push({ id: me, el });
+    stackIndex = stack.length - 1;
     void tick().then(place);
     const ro = new ResizeObserver(() => place());
     ro.observe(el);
     const onDown = (e: MouseEvent) => {
       const t = e.target as Element | null;
       if (!t || el.contains(t)) return;
-      // Menus, pickers and other popovers opened from this one.
-      if (t.closest('.popover, .menu')) return;
+      const myIdx = stack.findIndex((s) => s.id === me);
+      if (myIdx >= 0 && stack.slice(myIdx + 1).some((s) => s.el.contains(t))) return;
+      if (t.closest('.menu')) return;
       onclose();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || stack.at(-1) !== me || ui.menu) return;
+      if (e.key !== 'Escape' || stack.at(-1)?.id !== me || ui.menu) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       onclose();
@@ -93,7 +117,7 @@
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('resize', place);
     return () => {
-      const i = stack.indexOf(me);
+      const i = stack.findIndex((s) => s.id === me);
       if (i >= 0) stack.splice(i, 1);
       ro.disconnect();
       window.removeEventListener('mousedown', onDown, true);
@@ -106,11 +130,13 @@
 <div
   class="db-pop popover"
   class:pad
+  use:portal
   bind:this={el}
   style:left="{pos.left}px"
   style:top="{pos.top}px"
   style:width={width ? `${width}px` : undefined}
   style:transform-origin={pos.origin}
+  style:z-index={85 + stackIndex}
   role="dialog"
   aria-label={label}
   in:pop

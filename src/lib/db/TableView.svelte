@@ -17,6 +17,7 @@
   import PropertyMenu from './PropertyMenu.svelte';
   import { databases, type CellSet } from '../databases.svelte';
   import { colorVar } from '../colors';
+  import { split } from '../split.svelte';
   import { store } from '../store.svelte';
   import { ui } from '../ui.svelte';
   import { Progressive } from '../progressive.svelte';
@@ -26,6 +27,7 @@
   import { CALC_LABELS, CALC_SHORT, EDITABLE, TYPES, TYPE_GROUPS, TYPE_GROUP_LABELS, calcsFor, checkboxText, typeInfo } from './schema';
   import { GUTTER, freezeEligibility, planFreeze } from './freeze';
   import { comboLabel } from '../shortcuts.svelte';
+  import { ALL_PAGES_DB_ID } from '../types';
   import { t } from '../i18n';
   import { fmt } from '../i18n/format';
   import Rich from '../i18n/Rich.svelte';
@@ -36,12 +38,14 @@
     view,
     rows,
     groups,
+    hideDetails = false,
     onfilter,
   }: {
     dbId: string;
     view: DbView;
     rows: DbRow[];
     groups: Group[] | null;
+    hideDetails?: boolean;
     onfilter?: (p: Property) => void;
   } = $props();
 
@@ -51,8 +55,15 @@
   };
 
   const c = $derived(view.config);
-  const columns = $derived(databases.props(dbId).filter((p) => p.type === 'title' || !(c.hidden ?? []).includes(p.id)));
-  const widthOf = (p: Property) => c.widths?.[p.id] ?? WIDTH[p.type] ?? 180;
+  function openRow(id: string) {
+    if (c.openInSidePanel) {
+      split.show(id);
+    } else {
+      store.open(id);
+    }
+  }
+  const columns = $derived(databases.viewProps(dbId).filter((p) => p.type === 'title' || !(c.hidden ?? []).includes(p.id)));
+  const widthOf = (p: Property) => c.widths?.[p.id] ?? (p.id === 'favorite' ? 100 : p.id === 'database' ? 170 : WIDTH[p.type] ?? 180);
   let resizing = $state<{ id: string; w: number } | null>(null);
   const width = (p: Property) => (resizing?.id === p.id ? resizing.w : widthOf(p));
 
@@ -65,7 +76,7 @@
 
   const pinned = $derived.by(() =>
     planFreeze({
-      propIds: databases.props(dbId).map((p) => p.id),
+      propIds: databases.viewProps(dbId).map((p) => p.id),
       columns: columns.map((p) => ({ id: p.id, width: width(p) })),
       freezeThrough: c.freezeThrough,
       viewport: viewportW,
@@ -91,7 +102,7 @@
   /** The same geometry the strip uses, asked for one candidate boundary. */
   function freezeCheckFor(propId: string) {
     return freezeEligibility({
-      propIds: databases.props(dbId).map((p) => p.id),
+      propIds: databases.viewProps(dbId).map((p) => p.id),
       columns: columns.map((p) => ({ id: p.id, width: width(p) })),
       freezeThrough: propId,
       viewport: viewportW,
@@ -239,6 +250,7 @@
   }
 
   async function select(p: Pos, extend = false) {
+    const prevRow = sel?.r;
     // A jump (Ctrl+↓) goes at most 500 rows past what's drawn: drawing a
     // 50,000-row table to its end would freeze the window.
     const r = Math.max(0, Math.min(flat.length - 1, p.r, lazy.limit + 500));
@@ -248,6 +260,9 @@
     if (!extend) anchor = null;
     else if (!anchor) anchor = sel;
     sel = { r, c: col };
+    if (c.openInSidePanel && flat[r] && (prevRow !== r || !split.open)) {
+      split.show(flat[r].id);
+    }
     await tick();
     const el = cellEl(sel);
     if (el) reveal(el, col);
@@ -270,6 +285,7 @@
     const prop = columns[p.c];
     const el = cellEl(p);
     if (!row || !prop || !el) return;
+    if (prop.id === 'database' || prop.id === 'favorite' || prop.id === 'links' || prop.id === 'backlinks' || prop.type === 'created' || prop.type === 'edited') return;
     if (!EDITABLE.has(prop.type)) {
       if (prop.type === 'formula') ui.formula = { dbId, propId: prop.id };
       else if (prop.type === 'button' && initial === undefined) databases.press(row, prop);
@@ -300,10 +316,15 @@
       return;
     }
     void select({ r, c: col });
+    if (c.openInSidePanel && flat[r]) {
+      split.show(flat[r].id);
+    }
     dragging = true;
     const prop = columns[col];
     // Pickers open on the first click; text edits on the second.
-    if (prop && ['select', 'multiSelect', 'status', 'date', 'relation', 'course', 'files', 'tags'].includes(prop.type)) {
+    if (prop?.id === 'database' || prop?.id === 'favorite' || prop?.id === 'links' || prop?.id === 'backlinks' || prop?.type === 'created' || prop?.type === 'edited') {
+      // Read-only cell
+    } else if (prop && ['select', 'multiSelect', 'status', 'date', 'relation', 'course', 'files', 'tags'].includes(prop.type)) {
       void tick().then(() => startEdit({ r, c: col }));
     } else if (was) startEdit({ r, c: col });
   }
@@ -429,7 +450,7 @@
       move(e.shiftKey ? 'left' : 'right');
     } else if (k === 'Enter' && mod) {
       e.preventDefault();
-      if (flat[sel.r]) store.open(flat[sel.r].id);
+      if (flat[sel.r]) openRow(flat[sel.r].id);
     } else if (k === 'Enter' || k === 'F2') {
       e.preventDefault();
       startEdit(sel);
@@ -439,7 +460,7 @@
     } else if (k === 'Delete' || k === 'Backspace') {
       e.preventDefault();
       clear();
-    } else if (k === ' ' && columns[sel.c]?.type === 'checkbox') {
+    } else if (k === ' ' && columns[sel.c]?.type === 'checkbox' && columns[sel.c]?.id !== 'favorite') {
       e.preventDefault();
       const row = flat[sel.r];
       if (row) databases.setOne(row, columns[sel.c], !databases.get(row, columns[sel.c]));
@@ -729,7 +750,7 @@
         class:in-range={inRange(r, col) && !!anchor}
         class:right={p.type === 'number' || (p.type === 'formula' && databases.kind(dbId, p) === 'number') || (p.type === 'rollup' && databases.kind(dbId, p) === 'number')}
         class:center={p.type === 'checkbox'}
-        class:computed={!EDITABLE.has(p.type)}
+        class:computed={!EDITABLE.has(p.type) || p.id === 'database' || p.id === 'favorite' || p.id === 'links' || p.id === 'backlinks' || p.type === 'created' || p.type === 'edited'}
         style:left={pinnedSet.has(p.id) ? `${pinnedLeft.get(p.id) ?? 0}px` : null}
         data-r={r}
         data-c={col}
@@ -760,7 +781,7 @@
             <span class="twisty-space"></span>
           {/if}
         {/if}
-        <Value {dbId} {row} prop={p} wrap={c.wrap} oncheck={p.type === 'checkbox' ? () => databases.setOne(row, p, !databases.get(row, p)) : undefined} />
+        <Value {dbId} {row} prop={p} wrap={c.wrap} oncheck={p.type === 'checkbox' && p.id !== 'favorite' ? () => databases.setOne(row, p, !databases.get(row, p)) : undefined} />
         {#if p.type === 'title'}
           <span class="row-tools">
             {#if sub}
@@ -768,7 +789,7 @@
                 <Icon name="corner-down-right" size={12} />
               </button>
             {/if}
-            <button class="open" tabindex="-1" onclick={() => store.open(row.id)} data-tip={t('dbTable.row.openAsPage')} data-tip-key={comboLabel('Mod+Enter')}>
+            <button class="open" tabindex="-1" onclick={() => openRow(row.id)} data-tip={t('dbTable.row.openAsPage')} data-tip-key={comboLabel('Mod+Enter')}>
               <Icon name="expand" size={12} /> {t('common.actions.open')}
             </button>
           </span>
@@ -835,7 +856,9 @@
           <span class="resize" onpointerdown={(e) => startResize(e, p)} ondblclick={(e) => (e.stopPropagation(), resetWidth(p))} onclick={(e) => e.stopPropagation()}></span>
         </div>
       {/each}
-      <button class="th add" onclick={(e) => (addAnchor = e.currentTarget as Element)} data-tip={t('dbTable.addProperty')} aria-label={t('dbTable.addProperty')}><Icon name="plus" size={15} /></button>
+      {#if dbId !== ALL_PAGES_DB_ID}
+        <button class="th add" onclick={(e) => (addAnchor = e.currentTarget as Element)} data-tip={t('dbTable.addProperty')} aria-label={t('dbTable.addProperty')}><Icon name="plus" size={15} /></button>
+      {/if}
     </div>
     </div>
   </div>
@@ -893,33 +916,35 @@
         </div>
       {/if}
 
-      <button class="add-row" onclick={() => newRow(undefined, undefined, true)}><Icon name="plus" size={14} /> {t('common.actions.new')}</button>
+      {#if !hideDetails}
+        <button class="add-row" onclick={() => newRow(undefined, undefined, true)}><Icon name="plus" size={14} /> {t('common.actions.new')}</button>
 
-      <div class="calc" style:grid-template-columns={template}>
-        <div class="calc-gutter" class:pinned={pinned.pinned.length > 0} style:left="0px"></div>
-        {#each columns as p (p.id)}
-          {@const fn = c.calc?.[p.id] ?? 'none'}
-          <button
-            class="calc-cell"
-            class:pinned={pinnedSet.has(p.id)}
-            class:frozen-end={lastPinned === p.id}
-            class:set={fn !== 'none'}
-            class:right={p.type === 'number'}
-            style:left={pinnedSet.has(p.id) ? `${pinnedLeft.get(p.id) ?? 0}px` : null}
-            disabled={p.type === 'button'}
-            onclick={(e) => calcMenu(e, p)}
-          >
-            {#if p.type === 'button'}
-              <span></span>
-            {:else if fn !== 'none'}
-              <span class="calc-label" data-tip={calcLabel(fn)}>{CALC_SHORT[fn]}</span>
-              <span class="calc-value">{databases.calc(dbId, rows, p, fn)}</span>
-            {:else}
-              <span class="calc-label hover">{t('dbTable.calculate')}</span>
-            {/if}
-          </button>
-        {/each}
-      </div>
+        <div class="calc" style:grid-template-columns={template}>
+          <div class="calc-gutter" class:pinned={pinned.pinned.length > 0} style:left="0px"></div>
+          {#each columns as p (p.id)}
+            {@const fn = c.calc?.[p.id] ?? 'none'}
+            <button
+              class="calc-cell"
+              class:pinned={pinnedSet.has(p.id)}
+              class:frozen-end={lastPinned === p.id}
+              class:set={fn !== 'none'}
+              class:right={p.type === 'number'}
+              style:left={pinnedSet.has(p.id) ? `${pinnedLeft.get(p.id) ?? 0}px` : null}
+              disabled={p.type === 'button'}
+              onclick={(e) => calcMenu(e, p)}
+            >
+              {#if p.type === 'button'}
+                <span></span>
+              {:else if fn !== 'none'}
+                <span class="calc-label" data-tip={calcLabel(fn)}>{CALC_SHORT[fn]}</span>
+                <span class="calc-value">{databases.calc(dbId, rows, p, fn)}</span>
+              {:else}
+                <span class="calc-label hover">{t('dbTable.calculate')}</span>
+              {/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
     </div>
   </div>
 </div>
@@ -1073,6 +1098,34 @@
     overflow-x: auto;
     overflow-y: hidden;
     padding-bottom: 8px;
+  }
+  .body::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .body::-webkit-scrollbar-button,
+  .body::-webkit-scrollbar-button:single-button,
+  .body::-webkit-scrollbar-button:horizontal:decrement,
+  .body::-webkit-scrollbar-button:horizontal:increment {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+    background: transparent !important;
+  }
+  .body::-webkit-scrollbar-track,
+  .body::-webkit-scrollbar-corner {
+    background: transparent !important;
+  }
+  .body::-webkit-scrollbar-thumb {
+    background-color: transparent;
+    border-radius: 6px;
+    transition: background-color 0.15s ease;
+  }
+  .table:hover .body::-webkit-scrollbar-thumb {
+    background-color: var(--fill-3);
+  }
+  .table:hover .body::-webkit-scrollbar-thumb:hover {
+    background-color: var(--text-4);
   }
   .grid {
     outline: none;

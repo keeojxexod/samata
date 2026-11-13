@@ -4,6 +4,7 @@
   import { tick } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import Value from './Value.svelte';
+  import { split } from '../split.svelte';
   import { databases } from '../databases.svelte';
   import { store } from '../store.svelte';
   import { ui } from '../ui.svelte';
@@ -13,11 +14,11 @@
   import { pinFirst, type Group } from './query';
   import type { DbRow, DbView, Property } from '../types';
 
-  let { dbId, view, rows, groups }: { dbId: string; view: DbView; rows: DbRow[]; groups: Group[] | null } = $props();
+  let { dbId, view, rows, groups, hideDetails = false }: { dbId: string; view: DbView; rows: DbRow[]; groups: Group[] | null; hideDetails?: boolean } = $props();
 
   const c = $derived(view.config);
   const AUTO_SKIP = new Set(['title', 'created', 'edited', 'text', 'id']);
-  const allProps = $derived(databases.props(dbId));
+  const allProps = $derived(databases.viewProps(dbId));
   const lazy = new Progressive(80, 150);
   /** Rows added here come first (on screen at once) until the view is left. */
   let fresh = $state<string[]>([]);
@@ -49,12 +50,12 @@
   let input = $state<HTMLInputElement>();
 
   function shownFor(row: DbRow): Property[] {
+    if (!c.shown || !c.shown.length) return [];
     const filled = (p: Property) => {
       const v = databases.get(row, p);
       return !(v === null || v === '' || v === false || (Array.isArray(v) && !v.length));
     };
-    if (c.shown) return allProps.filter((p) => c.shown!.includes(p.id) && p.type !== 'title' && (filled(p) || p.type === 'checkbox'));
-    return allProps.filter((p) => !AUTO_SKIP.has(p.type) && filled(p)).slice(0, 4);
+    return allProps.filter((p) => c.shown!.includes(p.id) && p.type !== 'title' && (filled(p) || p.type === 'checkbox'));
   }
 
   async function add(group?: Group | null, parent?: DbRow) {
@@ -72,13 +73,21 @@
     editing = null;
   }
 
+  function openRow(id: string) {
+    if (c.openInSidePanel) {
+      split.show(id);
+    } else {
+      store.open(id);
+    }
+  }
+
   function menu(e: MouseEvent, row: DbRow) {
     e.preventDefault();
     ui.openMenu({
       x: e.clientX,
       y: e.clientY,
       items: [
-        { label: t('common.actions.open'), icon: 'expand', action: () => store.open(row.id) },
+        { label: t('common.actions.open'), icon: 'expand', action: () => openRow(row.id) },
         ...(databases.subItems(dbId) ? [{ label: t('dbViews.list.addSubItem'), icon: 'corner-down-right', action: () => void add(null, row) }] : []),
         { label: t('common.actions.duplicate'), icon: 'copy', action: () => void databases.duplicateRows([row.id]) },
         { label: t('dbViews.list.saveAsTemplate'), icon: 'template', action: () => void databases.newTemplate(dbId, row) },
@@ -125,7 +134,7 @@
               data-tip={t('dbViews.list.subItems', { count: k })}><Icon name="chevron-right" size={12} stroke={2.4} /></button
             >
           {/if}
-        <button class="line" class:nested onclick={() => store.open(row.id)} oncontextmenu={(e) => menu(e, row)}>
+        <button class="line" class:nested onclick={() => openRow(row.id)} onfocus={() => { if (c.openInSidePanel) split.show(row.id); }} oncontextmenu={(e) => menu(e, row)}>
           <span class="lead">{#if page?.icon}<PageIcon icon={page.icon} />{:else}<Icon name="page" size={15} />{/if}</span>
           <span class="title" class:untitled={!page?.title}>{page?.title || t('common.untitled')}</span>
           <span class="allProps">
@@ -137,7 +146,9 @@
     {/each}
   {/each}
   {#if sections.reduce((n, s) => n + s.items.length, 0) < total}<div class="more" {@attach lazy.more}></div>{/if}
-  <button class="line add" onclick={() => add()}><span class="lead"><Icon name="plus" size={15} /></span><span class="title">{t('common.actions.new')}</span></button>
+  {#if !hideDetails}
+    <button class="line add" onclick={() => add()}><span class="lead"><Icon name="plus" size={15} /></span><span class="title">{t('common.actions.new')}</span></button>
+  {/if}
 </div>
 
 <style>

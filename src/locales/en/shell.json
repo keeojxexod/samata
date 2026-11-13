@@ -24,8 +24,9 @@
       "@courses": "sidebar heading over the school courses (Biology, History)",
       "databases": "Databases",
       "@databases": "sidebar heading over the databases (tables of rows)",
-      "pages": "Pages",
-      "@pages": "sidebar heading over every page, in a tree"
+      "pages": "Recent pages",
+      "@pages": "sidebar heading over recent pages",
+      "recentPages": "Recent pages"
     },
     "dueSoon": {
       "one": "{count} due within a week",
@@ -47,6 +48,11 @@
       "other": "{count} files"
     },
     "@fileCount": "tooltip of the number beside Files; {count} is how many files are in the library",
+    "entriesCount": {
+      "one": "{count} entry",
+      "other": "{count} entries"
+    },
+    "@entriesCount": "tooltip of the number beside All entries; {count} is how many entries are in the workspace",
     "cardsToStudy": {
       "one": "{count} card to study today",
       "other": "{count} cards to study today"
@@ -80,6 +86,7 @@
       "assignments": "Assignments is hidden. Settings → Sidebar shows it again.",
       "calendar": "Calendar is hidden. Settings → Sidebar shows it again.",
       "files": "Files is hidden. Settings → Sidebar shows it again.",
+      "entries": "All entries is hidden. Settings → Sidebar shows it again.",
       "flashcards": "Flashcards is hidden. Settings → Sidebar shows it again.",
       "friends": "Friends is hidden. Settings → Sidebar shows it again.",
       "favorites": "Favorites is hidden. Settings → Sidebar shows it again.",

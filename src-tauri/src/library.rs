@@ -233,7 +233,7 @@ impl Db {
         };
         let path = self.files_dir.join(stored);
         if !path.exists() {
-            return fail("The file is missing from the Thought Desk folder");
+            return fail("The file is missing from the Samata folder");
         }
         Ok((path, name))
     }
@@ -329,7 +329,7 @@ mod tests {
         std::fs::write(dir.join("files").join("def456.jpg"), b"jpg").unwrap();
         // A version-1 database with a page showing one of the images.
         {
-            let conn = rusqlite::Connection::open(dir.join("thoughtdesk.db")).unwrap();
+            let conn = rusqlite::Connection::open(dir.join("samata.db")).unwrap();
             conn.execute_batch(
                 r#"CREATE TABLE pages (
                      rid INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE,
@@ -349,7 +349,7 @@ mod tests {
         let mut names: Vec<String> = db.list_files().unwrap().into_iter().map(|f| f.name).collect();
         names.sort();
         assert_eq!(names, vec!["Beach.png", "Image.jpg"]);
-        assert_eq!(db.list_pages().unwrap().len(), 1, "no welcome page is added on upgrade");
+        assert_eq!(db.list_pages().unwrap().into_iter().filter(|p| p.id != "all-pages").count(), 1, "no welcome page is added on upgrade");
         // Bodies moved to their own table on the way up, and were indexed.
         assert!(db.get_page("p1").unwrap().content.contains("abc123.png"));
         assert_eq!(db.file_usage().unwrap()[0].page_ids, vec!["p1"]);

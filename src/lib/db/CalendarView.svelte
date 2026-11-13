@@ -157,7 +157,7 @@
                 onclick={() => store.open(item.row.id)}
               >
                 {#if item.time}<span class="time">{timeFmt(item.time)}</span>{/if}
-                {#if page?.icon}<span><PageIcon icon={page.icon} /></span>{/if}
+                {#if page?.icon}<span><PageIcon icon={page.icon} /></span>{:else}<Icon name={page?.kind === 'database' ? 'database' : 'page'} size={12} />{/if}
                 <span class="t">{page?.title || t('common.untitled')}</span>
               </button>
             {/each}

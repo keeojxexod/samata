@@ -1,0 +1,56 @@
+{
+  "untitled": "Без названия",
+  "untitledDatabase": "База данных без названия",
+  "page": "Страница",
+  "database": "База данных",
+  "today": "Сегодня",
+  "tomorrow": "Завтра",
+  "yesterday": "Вчера",
+  "yes": "Да",
+  "no": "Нет",
+  "loading": "Загрузка…",
+  "name": "Имя",
+  "course": "Курс",
+  "tags": "Теги",
+  "notes": "Заметки",
+  "views": {
+    "home": "Главная",
+    "assignments": "Задания",
+    "calendar": "Календарь",
+    "files": "Файлы",
+    "entries": "Все записи",
+    "flashcards": "Карточки",
+    "friends": "Друзья",
+    "trash": "Корзина",
+    "settings": "Настройки",
+    "search": "Поиск"
+  },
+  "actions": {
+    "add": "Добавить",
+    "cancel": "Отмена",
+    "clear": "Очистить",
+    "close": "Закрыть",
+    "delete": "Удалить",
+    "done": "Готово",
+    "duplicate": "Дублировать",
+    "edit": "Редактировать",
+    "more": "Ещё",
+    "moveToTrash": "Переместить в корзину",
+    "new": "Создать",
+    "open": "Открыть",
+    "openToTheSide": "Открыть сбоку",
+    "remove": "Удалить",
+    "rename": "Переименовать",
+    "restore": "Восстановить",
+    "save": "Сохранить",
+    "show": "Показать",
+    "undo": "Отменить"
+  },
+  "units": {
+    "bytes": "{size} Б",
+    "kilobytes": "{size} КБ",
+    "megabytes": "{size} МБ",
+    "gigabytes": "{size} ГБ"
+  }
+}
+

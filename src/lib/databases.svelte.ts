@@ -65,11 +65,31 @@ import type {
   ViewConfig,
   ViewType,
 } from './types';
+import { ALL_PAGES_DB_ID } from './types';
+export { ALL_PAGES_DB_ID } from './types';
 
 /** What the toast says once a step is undone, and once it's redone: whole sentences each. */
 export interface UndoLabel {
   undone: string;
   redone: string;
+}
+
+export interface CustomViewOperations {
+  updateView: (viewId: string, patch: Partial<ViewConfig>) => void;
+  renameView: (viewId: string, name: string) => void;
+  changeViewType: (viewId: string, type: ViewType) => Promise<void>;
+  deleteView: (viewId: string) => Promise<void>;
+  duplicateView: (viewId: string) => Promise<DbView | null>;
+}
+
+export function createDefaultView(dbId: string): DbView {
+  return {
+    id: shortId(),
+    name: VIEW_NAMES.table,
+    type: 'table',
+    sortKey: 'a0',
+    config: dbId === ALL_PAGES_DB_ID ? { sorts: [{ prop: 'created', dir: 'desc' }], hidden: ['links', 'backlinks'] } : { hidden: ['created', 'edited'] },
+  };
 }
 
 /** A message without plural forms. */
@@ -150,16 +170,128 @@ class Databases {
   canUndo = $state(false);
   canRedo = $state(false);
 
+  #customViewHandlers = new Map<string, CustomViewOperations>();
+
+  registerCustomView(viewId: string, ops: CustomViewOperations): () => void {
+    this.#customViewHandlers.set(viewId, ops);
+    return () => {
+      this.#customViewHandlers.delete(viewId);
+    };
+  }
+
+  /** Predefined system schema for the "All entries" (All pages) database. */
+  allPagesSchema = $derived.by<DatabaseSchema>(() => {
+    let views: DbView[] = [
+      {
+        id: 'table',
+        name: VIEW_NAMES.table,
+        type: 'table',
+        sortKey: 'a0',
+        config: {
+          sorts: [{ prop: 'created', dir: 'desc' }],
+          hidden: ['links', 'backlinks'],
+        },
+      },
+    ];
+    try {
+      const raw = localStorage.getItem('samata:all_pages_views');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length) {
+          const validPropIds = new Set(['title', 'favorite', 'database', 'links', 'backlinks', 'created', 'edited', 'tags']);
+          const migratedDefaultHidden = localStorage.getItem('samata:all_pages_hidden_default_v1');
+          views = parsed.map((v: DbView) => {
+            if (!v.config) return { ...v, config: { hidden: ['links', 'backlinks'] } };
+            const c = { ...v.config };
+            if (c.sorts) c.sorts = c.sorts.filter((s) => validPropIds.has(s.prop));
+            if (c.filters) c.filters = c.filters.filter((f) => validPropIds.has(f.prop));
+            if (c.hidden) {
+              c.hidden = c.hidden.filter((h) => validPropIds.has(h));
+              if (!migratedDefaultHidden) {
+                if (!c.hidden.includes('links')) c.hidden.push('links');
+                if (!c.hidden.includes('backlinks')) c.hidden.push('backlinks');
+              }
+            } else {
+              c.hidden = ['links', 'backlinks'];
+            }
+            return { ...v, config: c };
+          });
+          if (!migratedDefaultHidden) {
+            localStorage.setItem('samata:all_pages_hidden_default_v1', '1');
+            localStorage.setItem('samata:all_pages_views', JSON.stringify(views));
+          }
+        }
+      }
+    } catch {}
+
+    let properties: Property[] = [
+      { id: 'title', name: t('database.types.title'), type: 'title', sortKey: 'a0', config: {} },
+      { id: 'favorite', name: t('database.types.favorite'), type: 'checkbox', sortKey: 'a1', config: {} },
+      { id: 'database', name: t('database.types.pageType'), type: 'text', sortKey: 'a2', config: {} },
+      { id: 'links', name: t('database.types.links'), type: 'relation', sortKey: 'a3', config: { database: ALL_PAGES_DB_ID } },
+      { id: 'backlinks', name: t('database.types.backlinks'), type: 'relation', sortKey: 'a4', config: { database: ALL_PAGES_DB_ID } },
+      { id: 'created', name: t('database.types.created'), type: 'created', sortKey: 'a5', config: {} },
+      { id: 'edited', name: t('database.types.edited'), type: 'edited', sortKey: 'a6', config: {} },
+      { id: 'tags', name: t('common.tags'), type: 'tags', sortKey: 'a7', config: {} },
+    ];
+    try {
+      const rawProps = localStorage.getItem('samata:all_pages_properties');
+      if (rawProps) {
+        const parsedProps = JSON.parse(rawProps);
+        if (Array.isArray(parsedProps) && parsedProps.length) {
+          const keyMap = new Map(parsedProps.map((p: any) => [p.id, p.sortKey]));
+          properties = properties.map((p) => {
+            const savedKey = keyMap.get(p.id);
+            const name = p.id === 'database' ? t('database.types.pageType') : p.name;
+            return savedKey ? { ...p, name, sortKey: savedKey } : { ...p, name };
+          });
+          properties.sort(byKey);
+        }
+      }
+    } catch {}
+
+    return {
+      id: ALL_PAGES_DB_ID,
+      description: '',
+      properties,
+      views,
+      automations: [],
+    };
+  });
+
+  /** Live rows of all pages (the system "All entries" database). */
+  #allPagesRows = $derived.by(() => {
+    void this.#order;
+    const byId = store.byId;
+    const rows: DbRow[] = [];
+    for (const page of byId.values()) {
+      if (page.deletedAt) continue;
+      if (page.id === ALL_PAGES_DB_ID) continue;
+      if (this.rows[page.id]?.template) continue;
+      rows.push({
+        id: page.id,
+        dbId: ALL_PAGES_DB_ID,
+        sortKey: String(page.createdAt),
+        number: 0,
+        cells: {},
+      });
+    }
+    return rows;
+  });
+  #allPagesMap = $derived(new Map(this.#allPagesRows.map((r) => [r.id, r])));
+
   /** Live databases, in the order they were made (the sidebar's list). */
   #listIds = $derived(
     [...store.placed.values()]
-      .filter((p) => p.kind === 'database' && !p.deletedAt && this.schemas[p.id])
+      .filter((p) => p.kind === 'database' && !p.deletedAt && this.schemas[p.id] && p.id !== ALL_PAGES_DB_ID)
       .sort((a, b) => a.createdAt - b.createdAt)
       .map((p) => p.id),
   );
   list = $derived.by(() => {
     const byId = store.byId;
-    return this.#listIds.flatMap((id) => byId.get(id) ?? []);
+    const all = byId.get(ALL_PAGES_DB_ID);
+    const rest = this.#listIds.flatMap((id) => byId.get(id) ?? []);
+    return all ? [all, ...rest] : rest;
   });
 
   /** Live rows of each database, in their own order (templates apart). */
@@ -209,6 +341,33 @@ class Databases {
   // tens of thousands of rows nobody looks at would otherwise sit in memory.
   /** Databases whose rows are here, as a reactive set (see `ready`). */
   #ready = $state<Record<string, true>>({});
+  #outLinks = $state<Map<string, string[]>>(new Map());
+  #inLinks = $state<Map<string, string[]>>(new Map());
+
+  async loadLinks() {
+    try {
+      const pairs = await api.listPageLinks();
+      const out = new Map<string, string[]>();
+      const inc = new Map<string, string[]>();
+      for (const [source, target] of pairs) {
+        if (!out.has(source)) out.set(source, []);
+        if (!out.get(source)!.includes(target)) out.get(source)!.push(target);
+        if (!inc.has(target)) inc.set(target, []);
+        if (!inc.get(target)!.includes(source)) inc.get(target)!.push(source);
+      }
+      this.#outLinks = out;
+      this.#inLinks = inc;
+      this.touch(ALL_PAGES_DB_ID);
+    } catch {}
+  }
+
+  inLinksOf(pageId: string): string[] {
+    return this.#inLinks.get(pageId) ?? [];
+  }
+
+  outLinksOf(pageId: string): string[] {
+    return this.#outLinks.get(pageId) ?? [];
+  }
   /** The same, settled at once (no waiting on reactivity), and reads under way. */
   #have = new Set<string>();
   #loading = new Map<string, Promise<void>>();
@@ -221,16 +380,21 @@ class Databases {
     const [schemas, counts] = await Promise.all([api.listDatabases(), api.rowCounts()]);
     const next: Record<string, DatabaseSchema> = {};
     for (const s of schemas) next[s.id] = sortSchema(s);
+    next[ALL_PAGES_DB_ID] = this.allPagesSchema;
     // Loading again (after pages were copied): rows already read are read
     // again, and swapped in at once, so open views don't blink.
     const have = [...this.#have].filter((db) => next[db]);
-    const rows = have.length ? await api.listRows(have) : [];
+    const rows = have.length ? await api.listRows(have.filter((db) => db !== ALL_PAGES_DB_ID)) : [];
     this.schemas = next;
+    for (const id of Object.keys(next)) this.touch(id);
     this.#counts = counts;
+    void this.loadLinks();
     this.rows = Object.fromEntries(rows.map((r) => [r.id, r]));
+    have.push(ALL_PAGES_DB_ID);
     this.#have = new Set(have);
     this.#ready = Object.fromEntries(have.map((db) => [db, true] as const));
     await this.ensure(calendarDatabases(next));
+    void this.loadLinks();
     this.loaded = true;
     // The databases opened lately are read once start-up has settled, so
     // the one you use opens at once; the rest wait until they're shown.
@@ -265,6 +429,7 @@ class Databases {
    */
   async release() {
     const keep = new Set<string>();
+    keep.add(ALL_PAGES_DB_ID);
     for (const db of [...this.#shown.keys(), ...calendarDatabases(this.schemas)]) for (const d of this.#reach(db)) keep.add(d);
     const drop = new Set([...this.#have].filter((db) => !keep.has(db) && !this.#loading.has(db)));
     if (!drop.size) return;
@@ -290,7 +455,7 @@ class Databases {
       const want = new Set<string>();
       for (const id of ids) if (this.schemas[id]) for (const db of this.#reach(id)) want.add(db);
       const waits = [...want].flatMap((db) => this.#loading.get(db) ?? []);
-      const missing = [...want].filter((db) => !this.#have.has(db) && !this.#loading.has(db));
+      const missing = [...want].filter((db) => db !== ALL_PAGES_DB_ID && !this.#have.has(db) && !this.#loading.has(db));
       if (missing.length) {
         // Small databases are read whole straight away. A big one first sends
         // the rows a first screen needs, so a plain view of it shows at once,
@@ -349,11 +514,13 @@ class Databases {
 
   /** Whether a database's rows (and those its relations reach) are here to show. */
   ready(dbId: string): boolean {
+    if (dbId === ALL_PAGES_DB_ID) return true;
     return [...this.#reach(dbId)].every((db) => this.#ready[db] || !this.schemas[db]);
   }
 
   /** How many live rows a database has, read or not. */
   rowCount(dbId: string): number {
+    if (dbId === ALL_PAGES_DB_ID) return this.rowsOf(ALL_PAGES_DB_ID).length;
     return this.#ready[dbId] ? this.rowsOf(dbId).length : (this.#counts[dbId] ?? 0);
   }
 
@@ -383,6 +550,7 @@ class Databases {
   }
 
   rowsOf(dbId: string): DbRow[] {
+    if (dbId === ALL_PAGES_DB_ID) return this.#allPagesRows;
     return this.byDb.get(dbId) ?? [];
   }
 
@@ -403,6 +571,15 @@ class Databases {
     const plain = this.#copies?.get(dbId);
     if (plain) return plain.list;
     return this.schemas[dbId]?.properties ?? [];
+  }
+
+  /** Properties shown in views, table columns, card pickers and grouping. */
+  viewProps(dbId: string): Property[] {
+    const list = this.props(dbId);
+    if (dbId === ALL_PAGES_DB_ID) {
+      return list.filter((p) => p.id !== 'links' && p.id !== 'backlinks');
+    }
+    return list;
   }
 
   prop(dbId: string, propId: string | undefined | null): Property | undefined {
@@ -453,8 +630,8 @@ class Databases {
    */
   #page(id: string, stamps = false): PageMeta | undefined {
     if (this.#quiet) return store.untracked.get(id);
-    const db = this.rows[id]?.dbId;
-    return (db ? store.under(db, stamps) : store.byId).get(id);
+    const db = this.rows[id]?.dbId ?? (this.#allPagesMap.has(id) ? ALL_PAGES_DB_ID : undefined);
+    return (db && db !== ALL_PAGES_DB_ID ? store.under(db, stamps) : store.byId).get(id);
   }
 
   /** Tells everything showing a database's values that they changed. */
@@ -475,7 +652,7 @@ class Databases {
   }
 
   #live(id: string): DbRow | undefined {
-    const row = this.rows[id];
+    const row = this.rows[id] ?? this.#allPagesMap.get(id);
     const page = row ? this.#page(id) : undefined;
     return page && !page.deletedAt ? row : undefined;
   }
@@ -483,7 +660,8 @@ class Databases {
   /** The rows a relation property links to (live ones). */
   related(row: DbRow, p: Property): DbRow[] {
     this.#track(row.dbId);
-    return asList(row.cells[p.id])
+    const list = p.id === 'links' || p.id === 'backlinks' ? asList(this.get(row, p)) : asList(row.cells[p.id]);
+    return list
       .map((id) => this.#live(id))
       .filter((r): r is DbRow => !!r);
   }
@@ -494,6 +672,20 @@ class Databases {
   get(row: DbRow, p: Property): Plain {
     this.#track(row.dbId);
     const page = this.#page(row.id, p.type === 'created' || p.type === 'edited');
+    if (p.id === 'favorite') return !!page?.favorite;
+    if (p.id === 'database') {
+      const parentDbId = this.dbOf(row.id);
+      if (parentDbId && parentDbId !== ALL_PAGES_DB_ID) {
+        return store.byId.get(parentDbId)?.title || this.schemas[parentDbId]?.description || t('common.untitledDatabase');
+      }
+      const page = this.#page(row.id);
+      if (page?.kind === 'database' || this.isDatabase(row.id)) {
+        return t('common.database');
+      }
+      return t('common.page');
+    }
+    if (p.id === 'links') return this.#outLinks.get(row.id) ?? [];
+    if (p.id === 'backlinks') return this.#inLinks.get(row.id) ?? [];
     const c = row.cells[p.id];
     switch (p.type) {
       case 'title':
@@ -576,6 +768,7 @@ class Databases {
       case 'date':
         return formatDateValue(v as DateValue | null);
       case 'checkbox':
+        if (p.id === 'favorite') return (v as boolean) ? t('common.yes') : t('common.no');
         return checkboxText(!!v);
       case 'created':
         return formatTimestamp(this.#page(row.id, true)?.createdAt ?? 0);
@@ -772,6 +965,15 @@ class Databases {
       groups: (p) => this.groupsFor(p),
       label: (p, key) => this.labelFor(p, key),
       today: clock.today,
+      currentId: store.currentId,
+      hasLinkTo: (row, targetId) => {
+        if (this.outLinksOf(row.id).includes(targetId)) return true;
+        const relProps = this.props(row.dbId).filter((p) => p.type === 'relation');
+        for (const p of relProps) {
+          if (asList(row.cells[p.id]).includes(targetId)) return true;
+        }
+        return false;
+      },
     };
   }
 
@@ -786,6 +988,7 @@ class Databases {
       search,
       prefs.weekStart,
       clock.today,
+      store.currentId ?? '',
       JSON.stringify(view.config),
       JSON.stringify(props),
       ...[...reach].map((db) => `${this.#version[db] ?? 0}:${store.stamp(db, this.props(db).some((p) => p.type === 'edited'))}`),
@@ -940,6 +1143,9 @@ class Databases {
       try {
         const ts = await api.updateRows(batch);
         store.edit(new Map(batch.filter((ch) => ch.cells && store.byId.has(ch.id)).map((ch) => [ch.id, { updatedAt: ts }])));
+        if (batch.some((b) => b.cells)) {
+          void this.loadLinks();
+        }
       } catch (e) {
         ui.error(e);
       }
@@ -983,6 +1189,8 @@ class Databases {
   raw(row: DbRow, p: Property): CellValue {
     if (p.type === 'title') return this.#page(row.id)?.title ?? '';
     if (p.type === 'tags') return [...(this.#page(row.id)?.tags ?? [])];
+    if (p.id === 'favorite') return !!this.#page(row.id)?.favorite;
+    if (p.id === 'database') return (this.get(row, p) as string) || null;
     const v = row.cells[p.id];
     return v === undefined ? null : $state.snapshot(v) as CellValue;
   }
@@ -1014,6 +1222,13 @@ class Databases {
   }
 
   #write(row: DbRow, p: Property, value: CellValue, syncBack: boolean) {
+    if (p.id === 'favorite') {
+      store.update(row.id, { favorite: !!value }, { immediate: true });
+      return;
+    }
+    if (p.id === 'database') {
+      return;
+    }
     switch (p.type) {
       case 'title':
         store.update(row.id, { title: typeof value === 'string' ? value : '' });
@@ -1035,6 +1250,9 @@ class Databases {
     else row.cells[p.id] = value;
     this.touch(row.dbId);
     this.#queue(row.id, { cells: { [p.id]: empty ? null : value } });
+    if (p.type === 'relation') {
+      void this.flush();
+    }
   }
 
   /** Keeps a two-way relation's twin in the other database in step. */
@@ -1184,6 +1402,29 @@ class Databases {
       automate?: boolean;
     } = {},
   ): Promise<DbRow | null> {
+    if (dbId === ALL_PAGES_DB_ID) {
+      const page = await store.create(null, { title: opts.title ?? '', open: false });
+      if (!page) return null;
+      const groupTags = opts.group && this.prop(dbId, opts.group.prop)?.type === 'tags' && opts.group.key ? [opts.group.key] : [];
+      const newTags = [...(opts.tags ?? []), ...groupTags];
+      if (newTags.length) void tags.set('pages', page.id, [...new Set([...(store.byId.get(page.id)?.tags ?? []), ...newTags])]);
+      if (opts.cells?.favorite || (opts.group?.prop === 'favorite' && opts.group.key === 'true')) {
+        store.update(page.id, { favorite: true }, { immediate: true });
+      }
+      const row: DbRow = {
+        id: page.id,
+        dbId: ALL_PAGES_DB_ID,
+        sortKey: String(page.createdAt),
+        number: 0,
+        cells: {},
+      };
+      this.#push({
+        label: { undone: t('database.history.newRowUndone'), redone: t('database.history.newRowRedone') },
+        undo: () => this.#trash([page.id]),
+        redo: () => this.#restore([page.id]),
+      });
+      return row;
+    }
     const rows = this.rowsOf(dbId);
     let a: string | null = rows.at(-1)?.sortKey ?? null;
     let b: string | null = null;
@@ -1659,11 +1900,18 @@ class Databases {
 
   #saveProp(dbId: string, p: Property, immediate = false) {
     if (!dbId) return;
+    if (dbId === ALL_PAGES_DB_ID) {
+      try {
+        localStorage.setItem('samata:all_pages_properties', JSON.stringify(this.schemas[ALL_PAGES_DB_ID]?.properties ?? []));
+      } catch {}
+    }
     const key = `${dbId}/${p.id}`;
     clearTimeout(this.#propTimers.get(key));
     const send = () => {
       this.#propTimers.delete(key);
-      api.saveProperty(dbId, $state.snapshot(p) as Property).catch((e) => ui.error(e));
+      api.saveProperty(dbId, $state.snapshot(p) as Property).catch((e) => {
+        if (dbId !== ALL_PAGES_DB_ID) ui.error(e);
+      });
     };
     if (immediate) send();
     else this.#propTimers.set(key, setTimeout(send, 400));
@@ -1715,6 +1963,7 @@ class Databases {
     type: PropertyType,
     opts: { name?: string; after?: string; before?: string; config?: Property['config'] } = {},
   ): Promise<Property | null> {
+    if (dbId === ALL_PAGES_DB_ID) return null;
     const schema = this.schemas[dbId];
     if (!schema) return null;
     const list = schema.properties;
@@ -1751,6 +2000,11 @@ class Databases {
       schema.properties.sort(byKey);
     }
     await api.saveProperty(dbId, p).catch((e) => ui.error(e));
+    if (p.type === 'relation') {
+      void this.loadLinks();
+    }
+    this.touch(dbId);
+    this.touch(ALL_PAGES_DB_ID);
   }
 
   async deleteProperty(dbId: string, propId: string, { undo = true } = {}) {
@@ -1759,11 +2013,26 @@ class Databases {
     if (!schema || !p || p.type === 'title') return;
     const snapshot = $state.snapshot(p) as Property;
     schema.properties = schema.properties.filter((x) => x.id !== propId);
+    for (const r of this.rowsOf(dbId)) {
+      delete r.cells[propId];
+    }
+    if (p.type === 'relation') {
+      const twin = p.config.back;
+      const other = p.config.database;
+      if (twin && other && this.schemas[other]) {
+        void this.deleteProperty(other, twin, { undo: false });
+      }
+    }
     try {
       await api.deleteProperty(dbId, propId);
     } catch (e) {
       ui.error(e);
     }
+    if (p.type === 'relation') {
+      void this.loadLinks();
+    }
+    this.touch(dbId);
+    this.touch(ALL_PAGES_DB_ID);
     if (undo) {
       this.#push({
         label: { undone: t('database.history.deletePropertyUndone', { name: snapshot.name }), redone: t('database.history.deletePropertyRedone', { name: snapshot.name }) },
@@ -1867,11 +2136,18 @@ class Databases {
   #viewTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   #saveView(dbId: string, v: DbView, immediate = false) {
+    if (dbId === ALL_PAGES_DB_ID) {
+      try {
+        localStorage.setItem('samata:all_pages_views', JSON.stringify(this.schemas[ALL_PAGES_DB_ID]?.views ?? []));
+      } catch {}
+    }
     const key = `${dbId}/${v.id}`;
     clearTimeout(this.#viewTimers.get(key));
     const send = () => {
       this.#viewTimers.delete(key);
-      api.saveView(dbId, $state.snapshot(v) as DbView).catch((e) => ui.error(e));
+      api.saveView(dbId, $state.snapshot(v) as DbView).catch((e) => {
+        if (dbId !== ALL_PAGES_DB_ID) ui.error(e);
+      });
     };
     if (immediate) send();
     else this.#viewTimers.set(key, setTimeout(send, 400));
@@ -1879,6 +2155,11 @@ class Databases {
 
   /** Changes a view's settings (filters, sorts, widths…). */
   updateView(dbId: string, viewId: string, patch: Partial<ViewConfig>) {
+    const custom = this.#customViewHandlers.get(viewId);
+    if (custom) {
+      custom.updateView(viewId, patch);
+      return;
+    }
     const v = this.views(dbId).find((x) => x.id === viewId);
     if (!v) return;
     v.config = { ...v.config, ...patch };
@@ -1886,6 +2167,11 @@ class Databases {
   }
 
   renameView(dbId: string, viewId: string, name: string) {
+    const custom = this.#customViewHandlers.get(viewId);
+    if (custom) {
+      custom.renameView(viewId, name);
+      return;
+    }
     const v = this.views(dbId).find((x) => x.id === viewId);
     if (!v) return;
     v.name = name;
@@ -1908,12 +2194,12 @@ class Databases {
         return { group: g?.id ?? null };
       }
       case 'calendar': {
-        const d = first('date') ?? (await this.addProperty(dbId, 'date', { name: this.freeName(dbId, typeInfo('date').label) }));
-        return { dateProp: d?.id };
+        const d = first('date', 'created', 'edited') ?? (dbId === ALL_PAGES_DB_ID ? undefined : await this.addProperty(dbId, 'date', { name: this.freeName(dbId, typeInfo('date').label) }));
+        return { dateProp: d?.id ?? 'created' };
       }
       case 'timeline': {
-        const d = first('date') ?? (await this.addProperty(dbId, 'date', { name: this.freeName(dbId, t('database.names.dates')) }));
-        return { dateProp: d?.id, scale: 'week', showTable: true };
+        const d = first('date', 'created', 'edited') ?? (dbId === ALL_PAGES_DB_ID ? undefined : await this.addProperty(dbId, 'date', { name: this.freeName(dbId, t('database.names.dates')) }));
+        return { dateProp: d?.id ?? 'created', scale: 'week', showTable: true };
       }
       case 'form':
         return { form: { fields: props.filter((p) => FORM_TYPES.has(p.type)).map((p) => ({ prop: p.id, required: p.type === 'title' })) } };
@@ -1924,6 +2210,8 @@ class Databases {
       }
       case 'gallery':
         return { cover: 'page', cardSize: 'medium' };
+      case 'list':
+        return { shown: [] };
       default:
         return {};
     }
@@ -1931,6 +2219,11 @@ class Databases {
 
   /** Shows a view another way (a table as a board…), keeping its filters. */
   async changeViewType(dbId: string, viewId: string, type: ViewType) {
+    const custom = this.#customViewHandlers.get(viewId);
+    if (custom) {
+      await custom.changeViewType(viewId, type);
+      return;
+    }
     const v = this.views(dbId).find((x) => x.id === viewId);
     if (!v || v.type === type) return;
     const needs = await this.defaultsFor(dbId, type);
@@ -1941,7 +2234,8 @@ class Databases {
       (type === 'timeline' && !c.scale) ||
       (type === 'form' && !c.form) ||
       (type === 'chart' && !c.chart) ||
-      (type === 'gallery' && !c.cover);
+      (type === 'gallery' && !c.cover) ||
+      (type === 'list' && c.shown === undefined);
     v.type = type;
     v.config = missing ? { ...c, ...needs } : c;
     // A view still named after its old layout takes the new one's name.
@@ -1969,6 +2263,10 @@ class Databases {
   }
 
   async duplicateView(dbId: string, viewId: string): Promise<DbView | null> {
+    const custom = this.#customViewHandlers.get(viewId);
+    if (custom) {
+      return custom.duplicateView(viewId);
+    }
     const schema = this.schemas[dbId];
     const src = schema?.views.find((v) => v.id === viewId);
     if (!schema || !src) return null;
@@ -1986,9 +2284,20 @@ class Databases {
   }
 
   async deleteView(dbId: string, viewId: string) {
+    const custom = this.#customViewHandlers.get(viewId);
+    if (custom) {
+      await custom.deleteView(viewId);
+      return;
+    }
     const schema = this.schemas[dbId];
     if (!schema || schema.views.length < 2) return;
     schema.views = schema.views.filter((v) => v.id !== viewId);
+    if (dbId === ALL_PAGES_DB_ID) {
+      try {
+        localStorage.setItem('samata:all_pages_views', JSON.stringify(schema.views));
+      } catch {}
+      return;
+    }
     await api.deleteView(dbId, viewId).catch((e) => ui.error(e));
   }
 
@@ -2010,6 +2319,7 @@ class Databases {
     const s = this.schemas[dbId];
     if (!s) return;
     s.description = text;
+    if (dbId === ALL_PAGES_DB_ID) return;
     clearTimeout(this.#descTimer);
     this.#descTimer = setTimeout(() => api.updateDatabase(dbId, text).catch((e) => ui.error(e)), 400);
   }
@@ -2274,7 +2584,75 @@ export function isDefaultViewName(name: string, type?: ViewType): boolean {
 }
 
 function sortSchema(s: DatabaseSchema): DatabaseSchema {
-  return { ...s, properties: [...s.properties].sort(byKey), views: [...s.views].sort(byKey), automations: [...(s.automations ?? [])].sort(byKey) };
+  if (s.id === ALL_PAGES_DB_ID) {
+    return { ...s, properties: [...s.properties].sort(byKey), views: [...s.views].sort(byKey), automations: [...(s.automations ?? [])].sort(byKey) };
+  }
+
+  const props = [...s.properties];
+  let modified = false;
+
+  const hasCreated = props.some((p) => p.type === 'created');
+  const hasEdited = props.some((p) => p.type === 'edited');
+
+  if (!hasCreated) {
+    const lastKey = props.length ? [...props].sort(byKey)[props.length - 1].sortKey : null;
+    const sortKey = keyBetween(lastKey, null);
+    props.push({
+      id: props.some((p) => p.id === 'created') ? shortId() : 'created',
+      name: t('database.types.created'),
+      type: 'created',
+      config: {},
+      sortKey,
+    });
+    modified = true;
+  }
+
+  if (!hasEdited) {
+    const lastKey = props.length ? [...props].sort(byKey)[props.length - 1].sortKey : null;
+    const sortKey = keyBetween(lastKey, null);
+    props.push({
+      id: props.some((p) => p.id === 'edited') ? shortId() : 'edited',
+      name: t('database.types.edited'),
+      type: 'edited',
+      config: {},
+      sortKey,
+    });
+    modified = true;
+  }
+
+  const createdId = props.find((p) => p.type === 'created')?.id;
+  const editedId = props.find((p) => p.type === 'edited')?.id;
+
+  let views = s.views;
+  if (modified) {
+    views = s.views.map((v) => {
+      if (v.type === 'table') {
+        // If the view already has explicit hidden configuration, respect it.
+        if (v.config && Array.isArray(v.config.hidden)) {
+          return v;
+        }
+        const currentHidden = Array.isArray(v.config?.hidden) ? v.config.hidden : [];
+        const toHide = [createdId, editedId].filter((id): id is string => !!id && !currentHidden.includes(id));
+        if (toHide.length > 0) {
+          return {
+            ...v,
+            config: {
+              ...v.config,
+              hidden: [...currentHidden, ...toHide],
+            },
+          };
+        }
+      }
+      return v;
+    });
+  }
+
+  return {
+    ...s,
+    properties: props.sort(byKey),
+    views: views.sort(byKey),
+    automations: [...(s.automations ?? [])].sort(byKey),
+  };
 }
 
 /** Databases with a date shown on the Calendar: their rows are read straight away. */
@@ -2338,7 +2716,7 @@ export function firstImage(content: string): string | null {
 if (typeof window !== 'undefined') {
   // Pages copied elsewhere (a row, or a whole database, duplicated from its
   // menu) bring their values and schema.
-  window.addEventListener('td:pages-copied', () => void databases.flush().then(() => databases.load()));
+  window.addEventListener('td:pages-copied', () => void databases.flush().then(() => databases.load()).then(() => databases.loadLinks()));
   // A row's page saved: its first image may have changed.
   window.addEventListener('td:page-saved', (e) => {
     const { id, content } = (e as CustomEvent<{ id: string; content: string }>).detail;
@@ -2347,5 +2725,9 @@ if (typeof window !== 'undefined') {
       row.cover = firstImage(content);
       databases.touch(row.dbId);
     }
+    void databases.loadLinks();
+  });
+  window.addEventListener('td:refresh-links', () => {
+    void databases.loadLinks();
   });
 }

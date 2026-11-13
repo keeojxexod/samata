@@ -25,14 +25,12 @@ export interface Tab {
 
 const VIEW_LABELS: Record<AppView, { title: Exclude<MessageKey, PluralKey>; icon: string }> = {
   home: { title: 'common.views.home', icon: 'home' },
-  assignments: { title: 'common.views.assignments', icon: 'assignment' },
   calendar: { title: 'common.views.calendar', icon: 'calendar' },
   files: { title: 'common.views.files', icon: 'files' },
-  cards: { title: 'common.views.flashcards', icon: 'cards' },
-  friends: { title: 'common.views.friends', icon: 'users' },
+  entries: { title: 'common.views.entries', icon: 'table' },
 };
 
-const KNOWN_VIEWS = new Set<string>(['page', 'tag', 'course', ...VIEWS]);
+const KNOWN_VIEWS = new Set<string>(['page', 'tag', ...VIEWS]);
 
 const fresh = (place: Entry, live: string | null = null): Tab => ({ id: crypto.randomUUID(), place, nav: { history: [place], index: 0 }, live });
 
@@ -59,8 +57,8 @@ class Tabs {
       return { title: p?.title || (db ? t('common.untitledDatabase') : t('common.untitled')), icon: db ? 'database' : 'page', pageIcon: p?.icon ?? '' };
     }
     if (place.view === 'tag') return { title: `#${place.id ?? ''}`, icon: 'tag', pageIcon: '' };
-    if (place.view === 'course') return { title: planner.courseById.get(place.id ?? '')?.name || t('common.course'), icon: 'book', pageIcon: '' };
     const view = VIEW_LABELS[place.view];
+    if (!view) return { title: '', icon: 'page', pageIcon: '' };
     return { title: t(view.title), icon: view.icon, pageIcon: '' };
   }
 

@@ -57,31 +57,17 @@
   import { split } from '../split.svelte';
   import PageIcon from './PageIcon.svelte';
   import Icon from './Icon.svelte';
-  import TreeItem from './TreeItem.svelte';
   import { prefs } from '../prefs.svelte';
   import { store } from '../store.svelte';
   import { ui } from '../ui.svelte';
   import { pageMenuItems } from '../page-actions';
-  import { Progressive, sliceKeeping } from '../progressive.svelte';
   import type { PageMeta } from '../types';
 
-  let { page, depth = 0, favorite = false }: { page: PageMeta; depth?: number; favorite?: boolean } = $props();
+  let { page, favorite = false, recent = false }: { page: PageMeta; favorite?: boolean; recent?: boolean } = $props();
 
-  const kids = $derived(favorite ? [] : store.children(page.id));
-  const expanded = $derived(!favorite && !!prefs.expanded[page.id]);
-  // A folder of thousands of pages renders its rows as you scroll to them.
-  const lazy = new Progressive(100, 200);
-  const shownKids = $derived(sliceKeeping(kids, lazy.limit, (p) => store.openPath.has(p.id)));
   const active = $derived(store.currentId === page.id);
 
-  let zone = $state<'before' | 'inside' | 'after' | null>(null);
-  let expandTimer: ReturnType<typeof setTimeout> | undefined;
-
-  function toggle(e: MouseEvent) {
-    e.stopPropagation();
-    if (expanded) delete prefs.expanded[page.id];
-    else prefs.expanded[page.id] = true;
-  }
+  let zone = $state<'before' | 'after' | null>(null);
 
   // The row stays highlighted while its menu is open.
   let menuOpen = $state(false);
@@ -93,6 +79,13 @@
     menuOpen = true;
     if (anchor) ui.openMenuAt(anchor, items, { onClose });
     else ui.openMenu({ x: e.clientX, y: e.clientY, items, onClose });
+  }
+
+  function onRowClick(e: MouseEvent) {
+    if ((e.target as HTMLElement).closest('.act, .chev')) return;
+    if (e.altKey) split.show(page.id);
+    else if (e.ctrlKey || e.metaKey) tabs.openPage(page.id, { focus: false });
+    else store.open(page.id);
   }
 
   // ------------------------------------------------------------ drag & drop
@@ -113,61 +106,56 @@
 
   function onDragOver(e: DragEvent) {
     const id = drag.id;
-    if (favorite || !id || drag.from || store.isInside(page.id, id)) return;
+    if (favorite || recent || !id || drag.from || id === page.id) return;
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const y = (e.clientY - r.top) / r.height;
-    const next = y < 0.28 ? 'before' : y > 0.72 ? 'after' : 'inside';
+    const next = y < 0.5 ? 'before' : 'after';
     if (next !== zone) {
       zone = next;
-      clearTimeout(expandTimer);
-      if (next === 'inside' && kids.length && !expanded) {
-        expandTimer = setTimeout(() => (prefs.expanded[page.id] = true), 650);
-      }
     }
   }
 
   function onDragLeave() {
     zone = null;
-    clearTimeout(expandTimer);
   }
 
   function onDrop(e: DragEvent) {
     const id = drag.id;
     const where = zone;
     zone = null;
-    clearTimeout(expandTimer);
-    if (!id || !where || store.isInside(page.id, id)) return;
+    if (recent || !id || !where || id === page.id) return;
     e.preventDefault();
-    if (where === 'inside') {
-      const count = store.children(page.id).filter((p) => p.id !== id).length;
-      void store.move(id, page.id, count);
-      return;
-    }
-    const siblings = store.children(page.parentId).filter((p) => p.id !== id);
+    const siblings = store.roots.filter((p) => p.id !== id);
     const at = siblings.findIndex((p) => p.id === page.id);
-    void store.move(id, page.parentId, where === 'before' ? at : at + 1);
+    void store.move(id, null, where === 'before' ? at : at + 1);
   }
 </script>
 
 <div
   class="row"
+  data-page-id={page.id}
+  data-section={favorite ? 'favorite' : recent ? 'recent' : 'tree'}
   class:active
   class:menu-open={menuOpen}
   class:dragging={drag.id === page.id}
   class:drop-before={zone === 'before'}
   class:drop-after={zone === 'after'}
-  class:drop-inside={zone === 'inside'}
-  style:padding-left="{8 + depth * 16}px"
+  style:padding-left="8px"
   role="treeitem"
   aria-selected={active}
-  aria-expanded={kids.length ? expanded : undefined}
   tabindex="0"
   draggable={!favorite}
-  onclick={(e) => (e.altKey ? split.show(page.id) : e.ctrlKey || e.metaKey ? tabs.openPage(page.id, { focus: false }) : store.open(page.id))}
+  onclick={onRowClick}
   onmousedown={(e) => e.button === 1 && e.preventDefault()}
-  onauxclick={(e) => e.button === 1 && (e.preventDefault(), tabs.openPage(page.id, { focus: false }))}
+  onauxclick={(e) => {
+    if ((e.target as HTMLElement).closest('.act, .chev')) return;
+    if (e.button === 1) {
+      e.preventDefault();
+      tabs.openPage(page.id, { focus: false });
+    }
+  }}
   onkeydown={(e) => e.key === 'Enter' && (e.altKey ? split.show(page.id) : store.open(page.id))}
   oncontextmenu={menu}
   ondragstart={onDragStart}
@@ -177,38 +165,23 @@
   ondrop={onDrop}
 >
   <span class="lead">
-    <span class="glyph" class:has-kids={kids.length > 0}>
+    <span class="glyph">
       {#if page.icon}<span class="emoji"><PageIcon icon={page.icon} /></span>{:else}<Icon name={page.kind === 'database' ? 'database' : 'page'} />{/if}
     </span>
-    {#if kids.length}
-      <button class="chev" class:open={expanded} onclick={toggle} tabindex="-1" aria-label={expanded ? t('shell.tree.collapse') : t('shell.tree.expand')}>
-        <Icon name="chevron-right" size={13} stroke={2.2} />
-      </button>
-    {/if}
   </span>
   <span class="title">{page.title || t('common.untitled')}</span>
   <span class="actions">
-    <button class="act" tabindex="-1" onclick={(e) => menu(e, e.currentTarget as Element)} data-tip={t('common.actions.more')}><Icon name="more" size={15} /></button>
-    {#if !favorite}
-      <button
-        class="act"
-        tabindex="-1"
-        onclick={(e) => {
-          e.stopPropagation();
-          void store.create(page.id);
-        }}
-        data-tip={t('shell.tree.addInside')}><Icon name="plus" size={15} stroke={2} /></button
-      >
-    {/if}
+    <button
+      class="act"
+      tabindex="-1"
+      onclick={(e) => {
+        e.stopPropagation();
+        menu(e, e.currentTarget as Element);
+      }}
+      data-tip={t('common.actions.more')}><Icon name="more" size={15} /></button
+    >
   </span>
 </div>
-
-{#if expanded}
-  {#each shownKids as child (child.id)}
-    <TreeItem page={child} depth={depth + 1} />
-  {/each}
-  {#if shownKids.length < kids.length}<div {@attach lazy.more}></div>{/if}
-{/if}
 
 <style>
   .row {

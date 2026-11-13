@@ -103,6 +103,8 @@
   "header": {
     "openFullPage": "Open as a full page",
     "@openFullPage": "tooltip of a database's name shown above it inside another page",
+    "hideDetails": "Hide details",
+    "showDetails": "Show details",
     "changeIcon": "Change icon",
     "@changeIcon": "tooltip of a database's icon, which opens the icon picker",
     "addIcon": "Add icon",
@@ -276,6 +278,8 @@
     "@noPicture": "choice under Card picture: no picture",
     "firstImage": "First image in the page",
     "@firstImage": "choice under Card picture: the first image in the row's page",
+    "openInSidePanel": "Open in side panel",
+    "@openInSidePanel": "switch in a table view's settings: clicking a row opens it in the side panel",
     "wrap": "Wrap long text",
     "@wrap": "switch in a table view's settings: long cell text goes onto more lines instead of being cut off",
     "columns": "Columns",

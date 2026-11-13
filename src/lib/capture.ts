@@ -76,16 +76,46 @@ async function addTodo(text: string): Promise<string | null> {
 }
 
 async function addNote(text: string): Promise<string | null> {
-  const parent = await inbox();
+  const inboxId = await inbox();
   const [first, ...rest] = text.split('\n');
   const title = first.trim().slice(0, 120) || t('common.untitled');
-  const meta = await store.create(parent, { open: false, title });
+  // Create page without parent (no page hierarchy)
+  const meta = await store.create(null, { open: false, title });
   if (!meta) return null;
   const body = rest.join('\n').trim();
   if (body) {
     const doc: JNode = { type: 'doc', content: body.split('\n').map((l) => paragraph(l.trim())) };
     store.update(meta.id, { content: JSON.stringify(doc), text: plainText(doc) }, { immediate: true });
   }
+
+  // Add link to the new page at the bottom of the Inbox
+  if (inboxId) {
+    if (store.view === 'page' && store.currentId === inboxId) {
+      window.dispatchEvent(new CustomEvent('td:append-page-link', { detail: { pageId: inboxId, targetId: meta.id } }));
+    } else {
+      await store.flush();
+      const page = await api.getPage(inboxId);
+      let doc: JNode = { type: 'doc', content: [] };
+      try {
+        if (page.content) doc = JSON.parse(page.content);
+      } catch {
+        doc = { type: 'doc', content: [paragraph(page.content.replace(/<[^>]+>/g, ' ').trim())] };
+      }
+      const blocks = (doc.content ??= []);
+      while (blocks.length > 0) {
+        const last = blocks[blocks.length - 1];
+        if (last?.type === 'paragraph' && (!last.content || last.content.length === 0)) {
+          blocks.pop();
+        } else {
+          break;
+        }
+      }
+      blocks.push({ type: 'pageLink', attrs: { id: meta.id } });
+      store.update(inboxId, { content: JSON.stringify(doc), text: plainText(doc) }, { immediate: true });
+      await store.flush();
+    }
+  }
+
   return meta.id;
 }
 

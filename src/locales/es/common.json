@@ -1,6 +1,8 @@
 {
   "untitled": "Sin título",
   "untitledDatabase": "Base de datos sin título",
+  "page": "Página",
+  "database": "Base de datos",
   "today": "Hoy",
   "tomorrow": "Mañana",
   "yesterday": "Ayer",
@@ -16,6 +18,7 @@
     "assignments": "Tareas",
     "calendar": "Calendario",
     "files": "Archivos",
+    "entries": "Todas las entradas",
     "flashcards": "Tarjetas",
     "friends": "Amigos",
     "trash": "Papelera",

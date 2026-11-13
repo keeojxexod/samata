@@ -14,7 +14,8 @@
       "favorites": "Favoritos",
       "courses": "Cursos",
       "databases": "Bases de datos",
-      "pages": "Páginas"
+      "pages": "Páginas recientes",
+      "recentPages": "Páginas recientes"
     },
     "dueSoon": {
       "one": "{count} vence en una semana",
@@ -31,6 +32,10 @@
     "fileCount": {
       "one": "{count} archivo",
       "other": "{count} archivos"
+    },
+    "entriesCount": {
+      "one": "{count} entrada",
+      "other": "{count} entradas"
     },
     "cardsToStudy": {
       "one": "{count} tarjeta para estudiar hoy",
@@ -56,6 +61,7 @@
       "assignments": "Tareas está oculto. Ajustes → Barra lateral lo muestra de nuevo.",
       "calendar": "Calendario está oculto. Ajustes → Barra lateral lo muestra de nuevo.",
       "files": "Archivos está oculto. Ajustes → Barra lateral lo muestra de nuevo.",
+      "entries": "Todas las entradas está oculto. Ajustes → Barra lateral lo muestra de nuevo.",
       "flashcards": "Tarjetas está oculto. Ajustes → Barra lateral lo muestra de nuevo.",
       "friends": "Amigos está oculto. Ajustes → Barra lateral lo muestra de nuevo.",
       "favorites": "Favoritos está oculto. Ajustes → Barra lateral lo muestra de nuevo.",

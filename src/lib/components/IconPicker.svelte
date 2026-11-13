@@ -56,6 +56,15 @@
   });
   const iconGroups = PAGE_ICON_GROUPS.map((g) => ({ id: g, items: PAGE_ICONS.filter((i) => i.group === g) }));
 
+  function selectColor(newColor: string | null) {
+    color = newColor;
+    lastColor = newColor;
+    if (current?.kind === 'icon') {
+      current.color = newColor;
+      picker.onPick(lineIcon(current.def.name, newColor));
+    }
+  }
+
   function pickIcon(name: string) {
     lastColor = color;
     pick(lineIcon(name, color));
@@ -86,11 +95,16 @@
         close();
       }
     };
+    const onScroll = (e: Event) => {
+      if (!el.contains(e.target as Node)) close();
+    };
     window.addEventListener('mousedown', onDown, true);
     window.addEventListener('keydown', onKey, true);
+    window.addEventListener('scroll', onScroll, true);
     return () => {
       window.removeEventListener('mousedown', onDown, true);
       window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('scroll', onScroll, true);
     };
   });
 
@@ -138,9 +152,9 @@
   </div>
   {#if tab === 'icons'}
     <div class="colors" role="radiogroup" aria-label={t('onboarding.iconPicker.color')}>
-      <button class="swatch plain" class:on={color === null} role="radio" aria-checked={color === null} aria-label={t('onboarding.iconPicker.noColor')} data-tip={t('onboarding.iconPicker.textColor')} onclick={() => (color = null)}></button>
+      <button class="swatch plain" class:on={color === null} role="radio" aria-checked={color === null} aria-label={t('onboarding.iconPicker.noColor')} data-tip={t('onboarding.iconPicker.textColor')} onclick={() => selectColor(null)}></button>
       {#each ICON_COLORS as c (c)}
-        <button class="swatch" class:on={color === c} role="radio" aria-checked={color === c} aria-label={t(COLOR_NAMES[c])} style:--sw={colorVar(c)} onclick={() => (color = c)}></button>
+        <button class="swatch" class:on={color === c} role="radio" aria-checked={color === c} aria-label={t(COLOR_NAMES[c])} style:--sw={colorVar(c)} onclick={() => selectColor(c)}></button>
       {/each}
     </div>
   {/if}
@@ -299,16 +313,22 @@
   }
   .grid {
     display: grid;
-    grid-template-columns: repeat(9, 1fr);
+    grid-template-columns: repeat(9, minmax(0, 1fr));
     gap: 2px;
   }
   .em {
     aspect-ratio: 1;
-    display: grid;
-    place-items: center;
-    font-size: 21px;
+    width: 100%;
+    max-width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
     line-height: 1;
     border-radius: var(--r-sm);
+    overflow: hidden;
+    white-space: nowrap;
+    font-family: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
     transition:
       background-color var(--dur-fast) var(--ease),
       transform var(--dur-fast) var(--ease);

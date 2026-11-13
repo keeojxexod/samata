@@ -29,6 +29,8 @@
       "other": "Estudiar {count} tarjetas"
     },
     "fullWidth": "Ancho completo",
+    "showBacklinks": "Mostrar enlaces inversos",
+    "hideBacklinks": "Ocultar enlaces inversos",
     "copyAsMarkdown": "Copiar como Markdown",
     "exportPdf": "Exportar como PDF",
     "exportWord": "Exportar como Word",
@@ -89,7 +91,7 @@
       "one": "Se exportó {count} página a {folder}",
       "other": "Se exportaron {count} páginas a {folder}"
     },
-    "folderName": "Exportación de Thought Desk {date}",
+    "folderName": "Exportación de Samata {date}",
     "attachmentsFolder": "adjuntos",
     "databasesFolder": "Bases de datos",
     "reservedName": "{name} (página)",

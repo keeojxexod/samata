@@ -1,8 +1,8 @@
 {
-  "name": "thought-desk",
+  "name": "samata",
   "private": true,
-  "version": "0.8.0",
-  "description": "A fast, local-first notes workspace built with Rust + Tauri",
+  "version": "3.0.0",
+  "description": "Samata - a fast, local-first notes workspace built with Rust + Tauri",
   "license": "AGPL-3.0-or-later",
   "repository": {
     "type": "git",

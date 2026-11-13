@@ -4,7 +4,7 @@
   import { calendar, itemsByDay, type DayItems } from '../calendar.svelte';
   import { clock } from '../clock.svelte';
   import { formatHour, formatTime, fromMinutes, minutes, parseDate, type Occurrence } from '../dates';
-  import { assignmentMenuItems, eventMenuItems } from '../item-actions';
+  import { eventMenuItems } from '../item-actions';
   import { planner } from '../planner.svelte';
   import { store } from '../store.svelte';
   import { ui } from '../ui.svelte';
@@ -83,7 +83,7 @@
     ui.openMenu({ x: e.clientX, y: e.clientY, items: list });
   }
 
-  function start(e: DragEvent, kind: 'event' | 'assignment' | 'row', id: string, from: string, session?: string, prop?: string) {
+  function start(e: DragEvent, kind: 'event' | 'row', id: string, from: string, session?: string, prop?: string) {
     if (!e.dataTransfer) {
       e.preventDefault();
       return;
@@ -152,22 +152,6 @@
             <span class="square"></span>
             <span class="label">{#if page?.icon}<PageIcon icon={page.icon} />&nbsp;{/if}{page?.title || t('common.untitled')}</span>
             {#if r.time}<span class="t">{formatTime(r.time)}</span>{/if}
-          </button>
-        {/each}
-        {#each d.due as a (a.id)}
-          <button
-            class="chip-ev due"
-            class:done={a.status === 'done'}
-            style:--c={planner.courseColor(a.courseId)}
-            draggable="true"
-            ondragstart={(e) => start(e, 'assignment', a.id, day)}
-            ondragend={() => (calendar.drag = null)}
-            onclick={() => planner.openAssignment(a.id)}
-            oncontextmenu={(e) => menu(e, assignmentMenuItems(a.id))}
-          >
-            <span class="ring round"></span>
-            <span class="label">{a.title || t('common.untitled')}</span>
-            {#if a.dueTime}<span class="t">{formatTime(a.dueTime)}</span>{/if}
           </button>
         {/each}
       </div>

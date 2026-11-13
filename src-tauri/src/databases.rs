@@ -17,7 +17,11 @@
 //! survive; deleted properties and views are kept as tombstones; and each
 //! change lands in the sync outbox.
 
-use crate::db::{fail, insert_page, insert_page_as, is_database, meta_by_id, now, place, replace_ids, Db, PageMeta, Result};
+use crate::db::{
+    extract_text, fail, index_content, insert_page, insert_page_as, is_database, is_db_or_row, meta_by_id, now, place,
+    replace_ids, Db, PageMeta, Result,
+};
+use crate::organize::parse_tags;
 use crate::sync;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::{Deserialize, Serialize};
@@ -578,6 +582,24 @@ impl Db {
                 SchemaItem { id: TITLE.into(), name: "Name".into(), kind: "title".into(), config: empty_object(), sort_key: "a0".into() },
             );
         }
+        if !properties.iter().any(|p| p.kind == "created" || p.id == "created") {
+            properties.push(SchemaItem {
+                id: "created".into(),
+                name: "Created".into(),
+                kind: "created".into(),
+                config: empty_object(),
+                sort_key: "z8".into(),
+            });
+        }
+        if !properties.iter().any(|p| p.kind == "edited" || p.id == "edited") {
+            properties.push(SchemaItem {
+                id: "edited".into(),
+                name: "Edited".into(),
+                kind: "edited".into(),
+                config: empty_object(),
+                sort_key: "z9".into(),
+            });
+        }
         let mut views = input.views;
         if views.is_empty() {
             views.push(SchemaItem {
@@ -865,6 +887,7 @@ fn note_gone(conn: &Connection, ids: Vec<(String, String)>) -> Result<()> {
     let stamp = sync::tick(conn)?;
     for (entity, id) in ids {
         sync::mark(conn, &entity, &id, &stamp)?;
+        sync::record_tombstone(conn, &entity, &id, &stamp)?;
     }
     Ok(())
 }
@@ -985,6 +1008,31 @@ pub(crate) fn duplicated(tx: &Transaction, map: &HashMap<String, String>) -> Res
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Change {
+    Page {
+        id: String,
+        parent_id: Option<String>,
+        title: String,
+        icon: String,
+        position: i64,
+        favorite: i64,
+        full_width: bool,
+        show_backlinks: bool,
+        tags: Vec<String>,
+        page_kind: String,
+        created_at: i64,
+        #[serde(default)]
+        updated_at: i64,
+        deleted_at: Option<i64>,
+        content: String,
+        text: String,
+        #[serde(default)]
+        is_row_or_db: bool,
+        /// Stamp of each page field ("title", "icon", "parent", "position",
+        /// "favorite", "fullWidth", "showBacklinks", "tags", "deleted", "content").
+        clocks: Map<String, Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        yjs_update: Option<String>,
+    },
     Database {
         id: String,
         parent_id: Option<String>,
@@ -993,6 +1041,10 @@ pub enum Change {
         description: String,
         deleted: bool,
         clock: String,
+        #[serde(default)]
+        created_at: i64,
+        #[serde(default)]
+        updated_at: i64,
     },
     Property {
         db_id: String,
@@ -1027,19 +1079,33 @@ pub enum Change {
         /// Stamp of each cell (by property id) and of "$title", "$icon",
         /// "$order" and "$deleted".
         clocks: Map<String, Value>,
+        #[serde(default)]
+        created_at: i64,
+        #[serde(default)]
+        updated_at: i64,
     },
-    /// Deleted for good (a database or a row).
+    Tag {
+        name: String,
+        color: String,
+        deleted: bool,
+        clock: String,
+    },
+    /// Deleted for good (a page, database or row).
     Gone { entity: String, id: String, clock: String },
 }
 
 impl Change {
-    /// Databases before their schema, schema before rows, deletions last.
+    /// Plain pages first, then databases and their schema, then rows, then
+    /// database/row page bodies, deletions last.
     fn rank(&self) -> u8 {
         match self {
-            Change::Database { .. } => 0,
-            Change::Property { .. } | Change::View { .. } | Change::Automation { .. } => 1,
-            Change::Row { .. } => 2,
-            Change::Gone { .. } => 3,
+            Change::Tag { .. } => 0,
+            Change::Page { is_row_or_db: false, .. } => 0,
+            Change::Database { .. } => 1,
+            Change::Property { .. } | Change::View { .. } | Change::Automation { .. } => 2,
+            Change::Row { .. } => 3,
+            Change::Page { is_row_or_db: true, .. } => 4,
+            Change::Gone { .. } => 5,
         }
     }
 }
@@ -1111,69 +1177,646 @@ fn apply_item(tx: &Transaction, table: &str, db_id: &str, item: &SchemaItem, del
     Ok(())
 }
 
+fn valid_parent(tx: &Transaction, id: &str, candidate: Option<&str>, force_root: bool) -> Result<Option<String>> {
+    if force_root {
+        return Ok(None);
+    }
+    let Some(pid) = candidate else {
+        return Ok(None);
+    };
+    if pid == id || is_database(tx, pid)? {
+        return Ok(None);
+    }
+    let exists: bool = tx.query_row("SELECT EXISTS (SELECT 1 FROM pages WHERE id = ?1)", [pid], |r| r.get(0))?;
+    if !exists {
+        return Ok(None);
+    }
+    // Prevent cycles if both copies reparented pages under each other offline.
+    let mut cursor = Some(pid.to_string());
+    while let Some(cur) = cursor {
+        if cur == id {
+            return Ok(None);
+        }
+        cursor = tx
+            .query_row("SELECT parent_id FROM pages WHERE id = ?1", [&cur], |r| r.get(0))
+            .optional()?
+            .flatten();
+    }
+    Ok(Some(pid.to_string()))
+}
+
+fn ensure_tags(tx: &Transaction, tags: &[String]) -> Result<()> {
+    if tags.is_empty() {
+        return Ok(());
+    }
+    let ts = now();
+    let mut stmt = tx.prepare_cached(
+        "INSERT OR IGNORE INTO tags (name, color, created_at, clock, deleted) VALUES (?1, '', ?2, '', 0)",
+    )?;
+    for tag in tags {
+        stmt.execute(params![tag, ts])?;
+    }
+    Ok(())
+}
+
+fn max_map_stamp(map: &serde_json::Map<String, Value>) -> String {
+    map.values()
+        .filter_map(Value::as_str)
+        .max()
+        .unwrap_or("")
+        .to_string()
+}
+
+fn tombstone_allows(tx: &Transaction, id: &str, incoming_clock: &str) -> Result<bool> {
+    let tomb: Option<String> = tx
+        .query_row("SELECT max(clock) FROM sync_tombstones WHERE id = ?1", [id], |r| r.get(0))?;
+    match tomb {
+        Some(t) if incoming_clock <= t.as_str() => Ok(false),
+        Some(_) => {
+            sync::clear_tombstone(tx, id)?;
+            Ok(true)
+        }
+        None => Ok(true),
+    }
+}
+
+fn local_max_clock(tx: &Transaction, id: &str) -> Result<Option<String>> {
+    let page_clocks: Option<String> = tx
+        .query_row("SELECT clocks FROM pages WHERE id = ?1", [id], |r| r.get(0))
+        .optional()?;
+    let Some(page_clocks) = page_clocks else {
+        return Ok(None);
+    };
+    let mut best = max_map_stamp(&parse_map(&page_clocks));
+    if let Some(db_clk) = tx
+        .query_row("SELECT clock FROM databases WHERE page_id = ?1", [id], |r| r.get::<_, String>(0))
+        .optional()?
+    {
+        if db_clk > best {
+            best = db_clk;
+        }
+    }
+    if let Some(row_clocks) = tx
+        .query_row("SELECT clocks FROM db_rows WHERE page_id = ?1", [id], |r| r.get::<_, String>(0))
+        .optional()?
+    {
+        let row_best = max_map_stamp(&parse_map(&row_clocks));
+        if row_best > best {
+            best = row_best;
+        }
+    }
+    Ok(Some(best))
+}
+
+fn apply_page_change(tx: &Transaction, change: Change, force_root: bool) -> Result<()> {
+    let Change::Page {
+        id,
+        parent_id,
+        title,
+        icon,
+        position,
+        favorite,
+        full_width,
+        show_backlinks,
+        tags,
+        page_kind,
+        created_at,
+        updated_at,
+        deleted_at,
+        content,
+        text,
+        is_row_or_db,
+        clocks,
+        yjs_update,
+    } = change
+    else {
+        return Ok(());
+    };
+    for stamp in clocks.values().filter_map(Value::as_str) {
+        sync::observe(tx, stamp)?;
+    }
+    let max_stamp = max_map_stamp(&clocks);
+    if !tombstone_allows(tx, &id, &max_stamp)? {
+        return Ok(());
+    }
+    let effective_body = if text.is_empty() { extract_text(&content) } else { text };
+    let effective_updated_at = if updated_at > 0 { updated_at } else { created_at };
+    let local: Option<(i64, String)> = tx
+        .query_row("SELECT rid, clocks FROM pages WHERE id = ?1", [&id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
+    match local {
+        None => {
+            if is_row_or_db {
+                return Ok(());
+            }
+            let parent = valid_parent(tx, &id, parent_id.as_deref(), force_root)?;
+            tx.execute(
+                "INSERT INTO pages (id, parent_id, title, icon, position, favorite, full_width,
+                                    show_backlinks, created_at, updated_at, deleted_at, tags, kind, clocks)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                params![
+                    id,
+                    parent,
+                    title,
+                    icon,
+                    position,
+                    favorite,
+                    full_width as i64,
+                    show_backlinks as i64,
+                    created_at,
+                    effective_updated_at,
+                    deleted_at,
+                    serde_json::to_string(&tags)?,
+                    page_kind,
+                    Value::Object(clocks.clone()).to_string()
+                ],
+            )?;
+            let rid = tx.last_insert_rowid();
+            tx.execute("INSERT INTO page_content (rid, content) VALUES (?1, ?2)", params![rid, content])?;
+            index_content(tx, rid, &content)?;
+            tx.execute(
+                "INSERT INTO pages_fts (rowid, title, body) VALUES (?1, ?2, ?3)",
+                params![rid, title, effective_body],
+            )?;
+            ensure_tags(tx, &tags)?;
+            if let Some(ref remote_b64) = yjs_update {
+                use base64::Engine;
+                if let Ok(remote_bytes) = base64::engine::general_purpose::STANDARD.decode(remote_b64) {
+                    if !remote_bytes.is_empty() {
+                        let content_clock = clocks.get("content").and_then(Value::as_str).unwrap_or("");
+                        tx.execute(
+                            "INSERT INTO page_yjs (id, state, clock) VALUES (?1, ?2, ?3)
+                             ON CONFLICT(id) DO UPDATE SET state = excluded.state, clock = excluded.clock",
+                            params![id, remote_bytes, content_clock],
+                        )?;
+                    }
+                }
+            }
+        }
+        Some((rid, local_clocks_raw)) => {
+            let (local_db, local_row) = is_db_or_row(tx, &id)?;
+            let owned_by_db = local_db || local_row || is_row_or_db;
+            let mut local_clocks = parse_map(&local_clocks_raw);
+            let mut changed = false;
+            for (key, stamp) in &clocks {
+                if !newer(stamp, local_clocks.get(key)) {
+                    continue;
+                }
+                match key.as_str() {
+                    "title" if !owned_by_db => set_title(tx, &id, &title)?,
+                    "icon" if !owned_by_db => {
+                        tx.execute("UPDATE pages SET icon = ?1 WHERE rid = ?2", params![icon, rid])?;
+                    }
+                    "parent" if !owned_by_db => {
+                        let parent = valid_parent(tx, &id, parent_id.as_deref(), force_root)?;
+                        tx.execute("UPDATE pages SET parent_id = ?1 WHERE rid = ?2", params![parent, rid])?;
+                    }
+                    "position" if !owned_by_db => {
+                        tx.execute("UPDATE pages SET position = ?1 WHERE rid = ?2", params![position, rid])?;
+                    }
+                    "deleted" if !owned_by_db => {
+                        tx.execute("UPDATE pages SET deleted_at = ?1 WHERE rid = ?2", params![deleted_at, rid])?;
+                    }
+                    "favorite" => {
+                        tx.execute("UPDATE pages SET favorite = ?1 WHERE rid = ?2", params![favorite, rid])?;
+                    }
+                    "fullWidth" => {
+                        tx.execute("UPDATE pages SET full_width = ?1 WHERE rid = ?2", params![full_width as i64, rid])?;
+                    }
+                    "showBacklinks" => {
+                        tx.execute(
+                            "UPDATE pages SET show_backlinks = ?1 WHERE rid = ?2",
+                            params![show_backlinks as i64, rid],
+                        )?;
+                    }
+                    "tags" => {
+                        tx.execute(
+                            "UPDATE pages SET tags = ?1 WHERE rid = ?2",
+                            params![serde_json::to_string(&tags)?, rid],
+                        )?;
+                        ensure_tags(tx, &tags)?;
+                    }
+                    "content" => {
+                        tx.execute("UPDATE page_content SET content = ?1 WHERE rid = ?2", params![content, rid])?;
+                        index_content(tx, rid, &content)?;
+                        tx.execute(
+                            "UPDATE pages_fts SET body = ?1 WHERE rowid = ?2",
+                            params![effective_body, rid],
+                        )?;
+                        cover_changed(tx, &id, &content)?;
+                    }
+                    _ => {}
+                }
+                local_clocks.insert(key.clone(), stamp.clone());
+                changed = true;
+            }
+            if changed {
+                tx.execute(
+                    "UPDATE pages SET clocks = ?1, updated_at = max(updated_at, ?2) WHERE rid = ?3",
+                    params![Value::Object(local_clocks).to_string(), effective_updated_at, rid],
+                )?;
+            }
+            if let Some(ref remote_b64) = yjs_update {
+                use base64::Engine;
+                if let Ok(remote_bytes) = base64::engine::general_purpose::STANDARD.decode(remote_b64) {
+                    if !remote_bytes.is_empty() {
+                        let local_bytes: Option<Vec<u8>> = tx
+                            .query_row("SELECT state FROM page_yjs WHERE id = ?1", [&id], |r| r.get(0))
+                            .optional()?;
+                        let merged = match local_bytes {
+                            Some(lb) if !lb.is_empty() => crate::sync::merge_yjs_updates(&lb, &remote_bytes)?,
+                            _ => remote_bytes,
+                        };
+                        let remote_clock = clocks.get("content").and_then(Value::as_str).unwrap_or("");
+                        let local_clock: Option<String> = tx
+                            .query_row("SELECT clock FROM page_yjs WHERE id = ?1", [&id], |r| r.get(0))
+                            .optional()?;
+                        let best_clock = if remote_clock > local_clock.as_deref().unwrap_or("") {
+                            remote_clock
+                        } else {
+                            local_clock.as_deref().unwrap_or(remote_clock)
+                        };
+                        tx.execute(
+                            "INSERT INTO page_yjs (id, state, clock) VALUES (?1, ?2, ?3)
+                             ON CONFLICT(id) DO UPDATE SET state = excluded.state, clock = excluded.clock",
+                            params![id, merged, best_clock],
+                        )?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn load_change(conn: &Connection, entity: &str, id: &str) -> Result<Option<Change>> {
+    match entity {
+        // Cached statements: a first sync / snapshot can list every record there is.
+        "page" => Ok(conn
+            .prepare_cached(
+                "SELECT p.parent_id, p.title, p.icon, p.position, p.favorite, p.full_width,
+                        p.show_backlinks, p.tags, p.kind, p.created_at, p.deleted_at,
+                        c.content, coalesce(f.body, ''), p.clocks,
+                        (p.kind = 'database' OR EXISTS (SELECT 1 FROM db_rows r WHERE r.page_id = p.id)),
+                        p.updated_at,
+                        y.state
+                 FROM pages p
+                 JOIN page_content c ON c.rid = p.rid
+                 LEFT JOIN pages_fts f ON f.rowid = p.rid
+                 LEFT JOIN page_yjs y ON y.id = p.id
+                 WHERE p.id = ?1",
+            )?
+            .query_row([id], |r| {
+                let yjs_bytes: Option<Vec<u8>> = r.get(16)?;
+                use base64::Engine;
+                let yjs_update = yjs_bytes.and_then(|b| {
+                    if b.is_empty() {
+                        None
+                    } else {
+                        Some(base64::engine::general_purpose::STANDARD.encode(&b))
+                    }
+                });
+                Ok(Change::Page {
+                    id: id.to_string(),
+                    parent_id: r.get(0)?,
+                    title: r.get(1)?,
+                    icon: r.get(2)?,
+                    position: r.get(3)?,
+                    favorite: r.get(4)?,
+                    full_width: r.get::<_, i64>(5)? != 0,
+                    show_backlinks: r.get::<_, i64>(6)? != 0,
+                    tags: parse_tags(&r.get::<_, String>(7)?),
+                    page_kind: r.get(8)?,
+                    created_at: r.get(9)?,
+                    deleted_at: r.get(10)?,
+                    content: r.get(11)?,
+                    text: r.get(12)?,
+                    clocks: parse_map(&r.get::<_, String>(13)?),
+                    is_row_or_db: r.get(14)?,
+                    updated_at: r.get(15)?,
+                    yjs_update,
+                })
+            })
+            .optional()?),
+        "database" => Ok(conn
+            .prepare_cached(
+                "SELECT p.parent_id, p.title, p.icon, p.deleted_at IS NOT NULL, d.description, d.clock, p.created_at, p.updated_at
+                 FROM databases d JOIN pages p ON p.id = d.page_id WHERE d.page_id = ?1",
+            )?
+            .query_row([id], |r| {
+                Ok(Change::Database {
+                    id: id.to_string(),
+                    parent_id: r.get(0)?,
+                    title: r.get(1)?,
+                    icon: r.get(2)?,
+                    deleted: r.get(3)?,
+                    description: r.get(4)?,
+                    clock: r.get(5)?,
+                    created_at: r.get(6)?,
+                    updated_at: r.get(7)?,
+                })
+            })
+            .optional()?),
+        "property" | "view" | "automation" => schema_change(conn, entity, id),
+        "row" => Ok(conn
+            .prepare_cached(
+                "SELECT p.parent_id, p.title, p.icon, p.deleted_at IS NOT NULL, r.sort_key, r.number, r.cells, r.clocks, r.template, p.created_at, p.updated_at
+                 FROM db_rows r JOIN pages p ON p.id = r.page_id WHERE r.page_id = ?1",
+            )?
+            .query_row([id], |r| {
+                Ok(Change::Row {
+                    id: id.to_string(),
+                    db_id: r.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                    title: r.get(1)?,
+                    icon: r.get(2)?,
+                    deleted: r.get(3)?,
+                    sort_key: r.get(4)?,
+                    number: r.get(5)?,
+                    cells: parse_map(&r.get::<_, String>(6)?),
+                    clocks: parse_map(&r.get::<_, String>(7)?),
+                    template: r.get(8)?,
+                    created_at: r.get(9)?,
+                    updated_at: r.get(10)?,
+                })
+            })
+            .optional()?),
+        "tag" => Ok(conn
+            .prepare_cached("SELECT name, color, deleted, clock FROM tags WHERE name = ?1")?
+            .query_row([id], |r| {
+                Ok(Change::Tag {
+                    name: r.get(0)?,
+                    color: r.get(1)?,
+                    deleted: r.get::<_, i64>(2)? != 0,
+                    clock: r.get(3)?,
+                })
+            })
+            .optional()?),
+        _ => Ok(None),
+    }
+}
+
+fn stamp_unstamped_tx(tx: &Transaction) -> Result<()> {
+    let stamp = sync::tick(tx)?;
+
+    // 1. Plain pages.
+    let plain_ids: Vec<String> = {
+        let mut stmt = tx.prepare(
+            "SELECT p.id FROM pages p
+             WHERE p.id != 'all-pages'
+               AND p.kind != 'database'
+               AND p.clocks = '{}'
+               AND NOT EXISTS (SELECT 1 FROM db_rows r WHERE r.page_id = p.id)",
+        )?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for id in &plain_ids {
+        crate::db::stamp_page(tx, id, crate::db::PAGE_FIELDS, &stamp)?;
+    }
+
+    // 2. Databases and their schema items.
+    let db_ids: Vec<String> = {
+        let mut stmt = tx.prepare("SELECT page_id FROM databases WHERE page_id != 'all-pages' AND clock = ''")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for id in &db_ids {
+        stamp_database(tx, id, &stamp)?;
+    }
+    // Seed standard 'created' and 'edited' properties if missing.
+    let db_ids_for_props: Vec<String> = {
+        let mut stmt = tx.prepare("SELECT page_id FROM databases WHERE page_id != 'all-pages'")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for db_id in db_ids_for_props {
+        tx.execute(
+            "INSERT OR IGNORE INTO db_properties (db_id, id, name, type, config, sort_key, deleted, clock)
+             VALUES (?1, 'created', 'Created', 'created', '{}', 'z8', 0, '')",
+            params![db_id],
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO db_properties (db_id, id, name, type, config, sort_key, deleted, clock)
+             VALUES (?1, 'edited', 'Edited', 'edited', '{}', 'z9', 0, '')",
+            params![db_id],
+        )?;
+    }
+    for (table, _) in SCHEMA_TABLES {
+        let item_ids: Vec<(String, String)> = {
+            let mut stmt = tx.prepare(&format!("SELECT db_id, id FROM {table} WHERE clock = ''"))?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let entity = entity_of(table);
+        for (db_id, id) in item_ids {
+            tx.execute(
+                &format!("UPDATE {table} SET clock = ?1 WHERE db_id = ?2 AND id = ?3"),
+                params![stamp, db_id, id],
+            )?;
+            sync::mark(tx, entity, &format!("{db_id}/{id}"), &stamp)?;
+        }
+    }
+
+    // 3. Database rows.
+    let row_entries: Vec<(String, String)> = {
+        let mut stmt = tx.prepare("SELECT page_id, cells FROM db_rows WHERE clocks = '{}'")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for (id, cells_raw) in &row_entries {
+        let cells = parse_map(cells_raw);
+        let mut keys: Vec<String> = ["$title", "$icon", "$order", "$deleted"].iter().map(|s| (*s).to_string()).collect();
+        for k in cells.keys() {
+            keys.push(k.clone());
+        }
+        let key_refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+        stamp_row(tx, id, &key_refs, &stamp)?;
+    }
+
+    // 4. Page bodies / page-specific attributes on databases and rows.
+    let db_owned_pages: Vec<String> = {
+        let mut stmt = tx.prepare(
+            "SELECT p.id FROM pages p
+             JOIN page_content c ON c.rid = p.rid
+             WHERE p.id != 'all-pages'
+               AND p.clocks = '{}'
+               AND (p.kind = 'database' OR EXISTS (SELECT 1 FROM db_rows r WHERE r.page_id = p.id))
+               AND (c.content != '' OR p.favorite != 0 OR p.full_width != 0 OR p.show_backlinks = 0 OR p.tags != '[]')",
+        )?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for id in &db_owned_pages {
+        crate::db::stamp_page(tx, id, &["content", "favorite", "fullWidth", "showBacklinks", "tags"], &stamp)?;
+    }
+
+    // 5. Unstamped tags.
+    let unstamped_tags: Vec<String> = {
+        let mut stmt = tx.prepare("SELECT name FROM tags WHERE clock = ''")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for tag in &unstamped_tags {
+        tx.execute("UPDATE tags SET clock = ?1 WHERE name = ?2", params![stamp, tag])?;
+        sync::mark(tx, "tag", tag, &stamp)?;
+    }
+
+    tx.execute("INSERT OR REPLACE INTO sync_meta (key, value) VALUES ('seeded_all', '1')", [])?;
+    Ok(())
+}
+
 impl Db {
     /// Everything changed since the last sync, as records to send.
     pub fn sync_pending(&self) -> Result<Vec<Change>> {
+        Ok(self.sync_pending_batch()?.0)
+    }
+
+    /// Everything changed since the last sync, paired with the highest outbox
+    /// clock in the snapshot so `sync_sent` never forgets newer concurrent edits.
+    pub fn sync_pending_batch(&self) -> Result<(Vec<Change>, String)> {
         let conn = self.conn();
         let entries: Vec<(String, String, String)> = {
             let mut stmt = conn.prepare("SELECT entity, id, clock FROM sync_outbox ORDER BY clock")?;
             let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
             rows.collect::<rusqlite::Result<_>>()?
         };
+        let mut max_clock = String::new();
         let mut out = Vec::with_capacity(entries.len());
         for (entity, id, clock) in entries {
-            let change = match entity.as_str() {
-                // Cached statements: a first sync can list every record there is.
-                "database" => conn
-                    .prepare_cached(
-                        "SELECT p.parent_id, p.title, p.icon, p.deleted_at IS NOT NULL, d.description, d.clock
-                         FROM databases d JOIN pages p ON p.id = d.page_id WHERE d.page_id = ?1",
-                    )?
-                    .query_row(
-                        [&id],
-                        |r| {
-                            Ok(Change::Database {
-                                id: id.clone(),
-                                parent_id: r.get(0)?,
-                                title: r.get(1)?,
-                                icon: r.get(2)?,
-                                deleted: r.get(3)?,
-                                description: r.get(4)?,
-                                clock: r.get(5)?,
-                            })
-                        },
-                    )
-                    .optional()?,
-                "property" | "view" | "automation" => schema_change(&conn, &entity, &id)?,
-                "row" => conn
-                    .prepare_cached(
-                        "SELECT p.parent_id, p.title, p.icon, p.deleted_at IS NOT NULL, r.sort_key, r.number, r.cells, r.clocks, r.template
-                         FROM db_rows r JOIN pages p ON p.id = r.page_id WHERE r.page_id = ?1",
-                    )?
-                    .query_row(
-                        [&id],
-                        |r| {
-                            Ok(Change::Row {
-                                id: id.clone(),
-                                db_id: r.get::<_, Option<String>>(0)?.unwrap_or_default(),
-                                title: r.get(1)?,
-                                icon: r.get(2)?,
-                                deleted: r.get(3)?,
-                                sort_key: r.get(4)?,
-                                number: r.get(5)?,
-                                cells: parse_map(&r.get::<_, String>(6)?),
-                                clocks: parse_map(&r.get::<_, String>(7)?),
-                                template: r.get(8)?,
-                            })
-                        },
-                    )
-                    .optional()?,
-                _ => None,
-            };
+            if clock > max_clock {
+                max_clock = clock.clone();
+            }
+            let change = load_change(&conn, &entity, &id)?;
             // Nothing left of it here: it was deleted for good.
             out.push(change.unwrap_or(Change::Gone { entity, id, clock }));
         }
-        Ok(out)
+        Ok((out, max_clock))
+    }
+
+    /// Collects the complete current workspace state (all pages, databases,
+    /// schema, rows, and known permanent deletion tombstones) for `snapshot.json`.
+    pub fn sync_snapshot_batch(&self) -> Result<(Vec<Change>, String)> {
+        {
+            let mut conn = self.conn();
+            let tx = conn.transaction()?;
+            stamp_unstamped_tx(&tx)?;
+            tx.commit()?;
+        }
+        let conn = self.conn();
+        let outbox_max: String = conn
+            .query_row("SELECT coalesce(max(clock), '') FROM sync_outbox", [], |r| r.get(0))?;
+
+        let mut pairs: Vec<(String, String)> = Vec::new();
+        {
+            let mut stmt = conn.prepare(
+                "SELECT 'page', p.id FROM pages p
+                 WHERE p.id != 'all-pages'
+                   AND p.kind != 'database'
+                   AND NOT EXISTS (SELECT 1 FROM db_rows r WHERE r.page_id = p.id)",
+            )?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            for r in rows {
+                pairs.push(r?);
+            }
+        }
+        {
+            let mut stmt = conn.prepare("SELECT 'database', page_id FROM databases WHERE page_id != 'all-pages'")?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            for r in rows {
+                pairs.push(r?);
+            }
+        }
+        for (table, _) in SCHEMA_TABLES {
+            let entity = entity_of(table);
+            let mut stmt = conn.prepare(&format!("SELECT db_id || '/' || id FROM {table}"))?;
+            let rows = stmt.query_map([], |r| Ok((entity.to_string(), r.get(0)?)))?;
+            for r in rows {
+                pairs.push(r?);
+            }
+        }
+        {
+            let mut stmt = conn.prepare("SELECT 'row', page_id FROM db_rows")?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            for r in rows {
+                pairs.push(r?);
+            }
+        }
+        {
+            let mut stmt = conn.prepare("SELECT 'tag', name FROM tags WHERE deleted = 0")?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            for r in rows {
+                pairs.push(r?);
+            }
+        }
+        {
+            let mut stmt = conn.prepare(
+                "SELECT 'page', p.id FROM pages p
+                 JOIN page_content c ON c.rid = p.rid
+                 WHERE p.id != 'all-pages'
+                   AND (p.kind = 'database' OR EXISTS (SELECT 1 FROM db_rows r WHERE r.page_id = p.id))
+                   AND (c.content != '' OR p.favorite != 0 OR p.full_width != 0 OR p.show_backlinks = 0 OR p.tags != '[]' OR p.clocks != '{}')",
+            )?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            for r in rows {
+                pairs.push(r?);
+            }
+        }
+
+        let mut out = Vec::with_capacity(pairs.len());
+        for (entity, id) in pairs {
+            if let Some(c) = load_change(&conn, &entity, &id)? {
+                out.push(c);
+            }
+        }
+        {
+            let mut stmt = conn.prepare("SELECT entity, id, clock FROM sync_tombstones")?;
+            let rows = stmt.query_map([], |r| {
+                Ok(Change::Gone {
+                    entity: r.get(0)?,
+                    id: r.get(1)?,
+                    clock: r.get(2)?,
+                })
+            })?;
+            for r in rows {
+                out.push(r?);
+            }
+        }
+        // Any orphaned deletions sitting only in outbox before becoming tombstones.
+        {
+            let mut stmt = conn.prepare("SELECT entity, id, clock FROM sync_outbox")?;
+            let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+            for r in rows {
+                let (entity, id, clock) = r?;
+                if matches!(entity.as_str(), "page" | "database" | "row") {
+                    let exists: bool = conn.query_row("SELECT EXISTS (SELECT 1 FROM pages WHERE id = ?1)", [&id], |row| row.get(0))?;
+                    let has_tomb: bool = conn.query_row(
+                        "SELECT EXISTS (SELECT 1 FROM sync_tombstones WHERE entity = ?1 AND id = ?2)",
+                        params![entity, id],
+                        |row| row.get(0),
+                    )?;
+                    if !exists && !has_tomb {
+                        out.push(Change::Gone { entity, id, clock });
+                    }
+                }
+            }
+        }
+        Ok((out, outbox_max))
+    }
+
+    /// Ensures any existing local workspace data created before sync was enabled
+    /// is stamped and queued once in `sync_outbox`.
+    pub fn sync_seed_existing(&self) -> Result<()> {
+        let mut conn = self.conn();
+        let done: Option<String> = conn
+            .query_row("SELECT value FROM sync_meta WHERE key = 'seeded_all'", [], |r| r.get(0))
+            .optional()?;
+        if done.as_deref() == Some("1") {
+            return Ok(());
+        }
+        let tx = conn.transaction()?;
+        stamp_unstamped_tx(&tx)?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Forgets outbox entries up to `clock` once they've been sent.
@@ -1190,13 +1833,65 @@ impl Db {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         sync::met_peer(&tx)?;
-        for change in changes {
+
+        // Plain pages can form a tree (e.g. nested pages); defer children until
+        // their parents are inserted, then insert any remaining orphans at root.
+        let mut plain_pages = Vec::new();
+        let mut rest = Vec::with_capacity(changes.len());
+        for c in changes {
+            if matches!(c, Change::Page { is_row_or_db: false, .. }) {
+                plain_pages.push(c);
+            } else {
+                rest.push(c);
+            }
+        }
+        let mut deferred = Vec::new();
+        while !plain_pages.is_empty() {
+            let mut progress = false;
+            deferred.clear();
+            for c in plain_pages.drain(..) {
+                let Change::Page { ref id, ref parent_id, .. } = c else {
+                    continue;
+                };
+                let exists: bool = tx
+                    .query_row("SELECT EXISTS (SELECT 1 FROM pages WHERE id = ?1)", [id], |r| r.get(0))?;
+                let ready = match parent_id {
+                    None => true,
+                    Some(pid) => {
+                        exists
+                            || tx.query_row("SELECT EXISTS (SELECT 1 FROM pages WHERE id = ?1)", [pid], |r| r.get(0))?
+                    }
+                };
+                if ready {
+                    apply_page_change(&tx, c, false)?;
+                    progress = true;
+                } else {
+                    deferred.push(c);
+                }
+            }
+            if !progress {
+                for c in deferred.drain(..) {
+                    apply_page_change(&tx, c, true)?;
+                }
+                break;
+            }
+            std::mem::swap(&mut plain_pages, &mut deferred);
+        }
+
+        for change in rest {
             match change {
-                Change::Database { id, parent_id, title, icon, description, deleted, clock } => {
+                c @ Change::Page { .. } => {
+                    apply_page_change(&tx, c, false)?;
+                }
+                Change::Database { id, parent_id, title, icon, description, deleted, clock, created_at, updated_at } => {
                     sync::observe(&tx, &clock)?;
+                    if !tombstone_allows(&tx, &id, &clock)? {
+                        continue;
+                    }
                     let local: Option<String> = tx
                         .query_row("SELECT clock FROM databases WHERE page_id = ?1", [&id], |r| r.get(0))
                         .optional()?;
+                    let effective_updated_at = if updated_at > 0 { updated_at } else { created_at };
                     match local {
                         None => {
                             let parent = match &parent_id {
@@ -1206,7 +1901,7 @@ impl Db {
                                     .optional()?,
                                 None => None,
                             };
-                            insert_page_as(&tx, &id, parent.as_deref(), &title, &icon, "", "")?;
+                            insert_page_as(&tx, &id, parent.as_deref(), &title, &icon, "", "", Some(created_at), Some(effective_updated_at))?;
                             tx.execute("UPDATE pages SET kind = 'database' WHERE id = ?1", [&id])?;
                             tx.execute(
                                 "INSERT INTO databases (page_id, description, clock) VALUES (?1, ?2, ?3)",
@@ -1216,7 +1911,7 @@ impl Db {
                         }
                         Some(local) if clock > local => {
                             set_title(&tx, &id, &title)?;
-                            tx.execute("UPDATE pages SET icon = ?1 WHERE id = ?2", params![icon, id])?;
+                            tx.execute("UPDATE pages SET icon = ?1, updated_at = max(updated_at, ?2) WHERE id = ?3", params![icon, effective_updated_at, id])?;
                             tx.execute(
                                 "UPDATE databases SET description = ?1, clock = ?2 WHERE page_id = ?3",
                                 params![description, clock, id],
@@ -1238,9 +1933,13 @@ impl Db {
                     sync::observe(&tx, &clock)?;
                     apply_item(&tx, "db_automations", &db_id, &item, deleted, &clock)?;
                 }
-                Change::Row { id, db_id, title, icon, sort_key, number, deleted, template, cells, clocks } => {
+                Change::Row { id, db_id, title, icon, sort_key, number, deleted, template, cells, clocks, created_at, updated_at } => {
                     for stamp in clocks.values().filter_map(Value::as_str) {
                         sync::observe(&tx, stamp)?;
+                    }
+                    let row_max = max_map_stamp(&clocks);
+                    if !tombstone_allows(&tx, &id, &row_max)? {
+                        continue;
                     }
                     if !is_database(&tx, &db_id)? {
                         continue;
@@ -1250,9 +1949,10 @@ impl Db {
                             Ok((r.get(0)?, r.get(1)?))
                         })
                         .optional()?;
+                    let effective_updated_at = if updated_at > 0 { updated_at } else { created_at };
                     match local {
                         None => {
-                            insert_page_as(&tx, &id, Some(&db_id), &title, &icon, "", "")?;
+                            insert_page_as(&tx, &id, Some(&db_id), &title, &icon, "", "", Some(created_at), Some(effective_updated_at))?;
                             tx.execute(
                                 "INSERT INTO db_rows (page_id, sort_key, number, cells, clocks, template) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                                 params![id, sort_key, number, Value::Object(cells).to_string(), Value::Object(clocks).to_string(), template],
@@ -1266,10 +1966,12 @@ impl Db {
                         Some((local_cells, local_clocks)) => {
                             let mut local_cells = parse_map(&local_cells);
                             let mut local_clocks = parse_map(&local_clocks);
+                            let mut row_changed = false;
                             for (key, stamp) in &clocks {
                                 if !newer(stamp, local_clocks.get(key)) {
                                     continue;
                                 }
+                                row_changed = true;
                                 match key.as_str() {
                                     "$title" => set_title(&tx, &id, &title)?,
                                     "$icon" => {
@@ -1290,17 +1992,54 @@ impl Db {
                                 }
                                 local_clocks.insert(key.clone(), stamp.clone());
                             }
+                            if row_changed {
+                                tx.execute(
+                                    "UPDATE db_rows SET cells = ?1, clocks = ?2 WHERE page_id = ?3",
+                                    params![Value::Object(local_cells).to_string(), Value::Object(local_clocks).to_string(), id],
+                                )?;
+                                tx.execute(
+                                    "UPDATE pages SET updated_at = max(updated_at, ?1) WHERE id = ?2",
+                                    params![effective_updated_at, id],
+                                )?;
+                            }
+                        }
+                    }
+                }
+                Change::Tag { name, color, deleted, clock } => {
+                    sync::observe(&tx, &clock)?;
+                    if !tombstone_allows(&tx, &name, &clock)? {
+                        continue;
+                    }
+                    let local: Option<(String, bool)> = tx
+                        .query_row("SELECT clock, deleted FROM tags WHERE name = ?1", [&name], |r| {
+                            Ok((r.get(0)?, r.get::<_, i64>(1)? != 0))
+                        })
+                        .optional()?;
+                    match local {
+                        None => {
                             tx.execute(
-                                "UPDATE db_rows SET cells = ?1, clocks = ?2 WHERE page_id = ?3",
-                                params![Value::Object(local_cells).to_string(), Value::Object(local_clocks).to_string(), id],
+                                "INSERT INTO tags (name, color, created_at, clock, deleted) VALUES (?1, ?2, ?3, ?4, ?5)",
+                                params![name, color, now(), clock, deleted as i64],
                             )?;
                         }
+                        Some((local_clock, _)) if clock > local_clock => {
+                            tx.execute(
+                                "UPDATE tags SET color = ?1, deleted = ?2, clock = ?3 WHERE name = ?4",
+                                params![color, deleted as i64, clock, name],
+                            )?;
+                        }
+                        Some(_) => {}
                     }
                 }
                 Change::Gone { entity, id, clock } => {
                     sync::observe(&tx, &clock)?;
-                    if entity == "database" || entity == "row" {
-                        tx.execute("DELETE FROM pages WHERE id = ?1", [&id])?;
+                    if entity == "page" || entity == "database" || entity == "row" {
+                        let keep_local = local_max_clock(&tx, &id)?
+                            .is_some_and(|local| local.as_str() > clock.as_str());
+                        if !keep_local {
+                            sync::record_tombstone(&tx, &entity, &id, &clock)?;
+                            tx.execute("DELETE FROM pages WHERE id = ?1", [&id])?;
+                        }
                     }
                 }
             }
@@ -1368,7 +2107,7 @@ mod tests {
         let id = created.page.id.clone();
         assert_eq!(created.page.kind, "database");
         let schema = &created.database;
-        assert_eq!(schema.properties.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), vec!["title", "status", "pages"]);
+        assert_eq!(schema.properties.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), vec!["title", "status", "pages", "created", "edited"]);
         assert_eq!(schema.views.len(), 1, "a table view is added when none is given");
         assert_eq!(created.rows.len(), 2);
         assert_eq!(created.rows[0].row.number, 1);
@@ -1398,12 +2137,20 @@ mod tests {
         db.save_property(&id, pages.clone()).unwrap();
         db.delete_property(&id, "status").unwrap();
         let names = |db: &Db| {
-            db.list_databases().unwrap()[0].properties.iter().map(|p| p.name.clone()).collect::<Vec<_>>()
+            db.list_databases()
+                .unwrap()
+                .into_iter()
+                .find(|d| d.id == id)
+                .unwrap()
+                .properties
+                .iter()
+                .map(|p| p.name.clone())
+                .collect::<Vec<_>>()
         };
-        assert_eq!(names(&db), vec!["Name", "Length"]);
+        assert_eq!(names(&db), vec!["Name", "Length", "Created", "Edited"]);
         assert_eq!(row(&db, &dune).cells.get("status"), Some(&json!("done")), "values outlive a deleted property");
         db.save_property(&id, schema.properties[1].clone()).unwrap();
-        assert_eq!(names(&db), vec!["Name", "Status", "Length"]);
+        assert_eq!(names(&db), vec!["Name", "Status", "Length", "Created", "Edited"]);
 
         // Rules that keep a database whole.
         assert!(db.delete_property(&id, "title").is_err());
@@ -1414,12 +2161,12 @@ mod tests {
         assert!(db.delete_view(&id, &view).is_err(), "the last view stays");
         db.save_view(&id, prop("board", "Board", "board", "a1", json!({"group": "status"}))).unwrap();
         db.delete_view(&id, &view).unwrap();
-        assert_eq!(db.list_databases().unwrap()[0].views[0].id, "board");
+        assert_eq!(db.list_databases().unwrap().into_iter().find(|d| d.id == id).unwrap().views[0].id, "board");
         assert!(db.create_page(Some(&id), None, "Loose page", "").is_err(), "rows are made with create_rows");
         assert!(db.move_page(&dune, None, 0).is_err(), "rows stay in their database");
 
         db.update_database(&id, "All the books").unwrap();
-        assert_eq!(db.list_databases().unwrap()[0].description, "All the books");
+        assert_eq!(db.list_databases().unwrap().into_iter().find(|d| d.id == id).unwrap().description, "All the books");
     }
 
     #[test]
@@ -1508,7 +2255,14 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(3));
         set(&b, &dune, json!({"status": "done"}));
         b.update_page(&dune, PagePatch { title: Some("Dune (1965)".into()), ..Default::default() }).unwrap();
-        let mut status = b.list_databases().unwrap()[0].properties[1].clone();
+        let mut status = b
+            .list_databases()
+            .unwrap()
+            .into_iter()
+            .find(|d| d.id == id)
+            .unwrap()
+            .properties[1]
+            .clone();
         status.name = "Progress".into();
         b.save_property(&id, status).unwrap();
         b.trash_page(&emma).unwrap();
@@ -1529,7 +2283,16 @@ mod tests {
                 })
                 .collect();
             rows.sort_by(|x, y| x.0.cmp(&y.0));
-            let props: Vec<String> = db.list_databases().unwrap()[0].properties.iter().map(|p| p.name.clone()).collect();
+            let props: Vec<String> = db
+                .list_databases()
+                .unwrap()
+                .into_iter()
+                .find(|d| d.id == id)
+                .unwrap()
+                .properties
+                .iter()
+                .map(|p| p.name.clone())
+                .collect();
             (rows, props)
         };
         let (rows_a, props_a) = snapshot(&a);
@@ -1561,6 +2324,8 @@ mod tests {
             template: false,
             cells: json!({"pages": 1}).as_object().cloned().unwrap(),
             clocks: json!({"pages": future}).as_object().cloned().unwrap(),
+            created_at: 0,
+            updated_at: 0,
         }])
         .unwrap();
         assert_eq!(row(&b, &dune).cells["pages"], json!(1));
@@ -1617,18 +2382,18 @@ mod tests {
         let rule = prop("r1", "Finished date", "changed", "a0", json!({"prop": "status", "actions": []}));
         db.save_automation(&id, rule.clone()).unwrap();
         assert!(db.save_automation(&id, prop("r2", "x", "nonsense", "a1", json!({}))).is_err());
-        assert_eq!(db.list_databases().unwrap()[0].automations, vec![rule.clone()]);
+        assert_eq!(db.list_databases().unwrap().into_iter().find(|d| d.id == id).unwrap().automations, vec![rule.clone()]);
 
         let other = temp_db();
         other.sync_apply(db.sync_pending().unwrap()).unwrap();
-        let schemas = other.list_databases().unwrap();
-        assert_eq!(schemas[0].automations, vec![rule]);
+        let schema = other.list_databases().unwrap().into_iter().find(|d| d.id == id).unwrap();
+        assert_eq!(schema.automations, vec![rule]);
         assert!(other.list_rows().unwrap().iter().any(|r| r.id == tpl.id && r.template));
 
         db.delete_automation(&id, "r1").unwrap();
-        assert!(db.list_databases().unwrap()[0].automations.is_empty());
+        assert!(db.list_databases().unwrap().into_iter().find(|d| d.id == id).unwrap().automations.is_empty());
         other.sync_apply(db.sync_pending().unwrap()).unwrap();
-        assert!(other.list_databases().unwrap()[0].automations.is_empty());
+        assert!(other.list_databases().unwrap().into_iter().find(|d| d.id == id).unwrap().automations.is_empty());
     }
 
     #[test]
@@ -1678,5 +2443,80 @@ mod tests {
         db.trash_page(&emma).unwrap();
         db.delete_page(&emma).unwrap();
         assert!(db.sync_pending().unwrap().iter().any(|c| matches!(c, Change::Gone { id, .. } if *id == emma)));
+    }
+
+    #[test]
+    fn two_pages_converge_with_search_and_backlinks() {
+        let a = temp_db();
+        let b = temp_db();
+
+        // Create pages on A and sync to B.
+        let target = a.create_page(None, None, "Project Hub", "icon:compass:blue").unwrap();
+        let note = a.create_page(None, None, "Daily Note", "").unwrap();
+        let body = format!(
+            r#"{{"type":"doc","content":[{{"type":"paragraph","content":[{{"type":"mention","attrs":{{"id":"{}"}}}},{{"type":"text","text":" architecture review"}}]}},{{"type":"taskList","content":[{{"type":"taskItem","attrs":{{"checked":false}},"content":[{{"type":"paragraph","content":[{{"type":"text","text":"Ship sync MVP"}}]}}]}}]}}]}}"#,
+            target.id
+        );
+        a.update_page(
+            &note.id,
+            PagePatch {
+                content: Some(body),
+                text: Some("Project Hub architecture review Ship sync MVP".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        b.sync_apply(a.sync_pending().unwrap()).unwrap();
+        a.sync_sent("9999999999999").unwrap();
+        assert!(a.sync_pending().unwrap().is_empty());
+
+        // Verify B has the synced pages, FTS5 search index, backlinks, and todos.
+        assert_eq!(b.get_page(&note.id).unwrap().meta.title, "Daily Note");
+        let hits = b.search("architecture", 10).unwrap();
+        assert_eq!(hits.iter().map(|h| h.id.as_str()).collect::<Vec<_>>(), vec![note.id.as_str()]);
+        assert_eq!(b.backlinks(&target.id).unwrap(), vec![note.id.clone()]);
+        assert_eq!(b.list_todos().unwrap().len(), 1);
+
+        // Concurrent offline edits on A and B to different fields of the same page:
+        // A toggles favorite & tags; B later renames title & sets full_width.
+        a.update_page(&note.id, PagePatch { favorite: Some(true), ..Default::default() }).unwrap();
+        a.set_item_tags(crate::db::Table::Pages, &note.id, &["sync".into()]).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        b.update_page(
+            &note.id,
+            PagePatch {
+                title: Some("Daily Note v2".into()),
+                full_width: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        let from_a = a.sync_pending().unwrap();
+        let from_b = b.sync_pending().unwrap();
+        a.sync_apply(from_b).unwrap();
+        b.sync_apply(from_a).unwrap();
+
+        for copy in [&a, &b] {
+            let p = copy.get_page(&note.id).unwrap().meta;
+            assert_eq!(p.title, "Daily Note v2");
+            assert!(p.favorite > 0);
+            assert!(p.full_width);
+            assert_eq!(p.tags, vec!["sync".to_string()]);
+        }
+
+        // Trashing and permanently deleting a plain page propagates to peer.
+        a.sync_sent("9999999999999").unwrap();
+        b.sync_sent("9999999999999").unwrap();
+        a.trash_page(&note.id).unwrap();
+        b.sync_apply(a.sync_pending().unwrap()).unwrap();
+        assert!(b.get_page(&note.id).unwrap().meta.deleted_at.is_some());
+        assert!(b.backlinks(&target.id).unwrap().is_empty());
+
+        a.sync_sent("9999999999999").unwrap();
+        a.delete_page(&note.id).unwrap();
+        b.sync_apply(a.sync_pending().unwrap()).unwrap();
+        assert!(b.get_page(&note.id).is_err());
     }
 }

@@ -3,7 +3,6 @@
   import { shortcuts } from '../shortcuts.svelte';
   import { importCalendar } from '../ics-import.svelte';
   import Icon from '../components/Icon.svelte';
-  import AssignmentRow from '../ui/AssignmentRow.svelte';
   import EmptyState from '../ui/EmptyState.svelte';
   import EventRow from '../ui/EventRow.svelte';
   import Segmented from '../ui/Segmented.svelte';
@@ -68,16 +67,11 @@
   const summary = $derived.by(() => {
     const days = itemsByDay(range[0], range[1]);
     const events = new Set<string>();
-    let due = 0;
     for (const d of days.values()) {
       for (const o of [...d.allDay, ...d.timed]) events.add(o.key);
-      due += d.due.filter((a) => a.status !== 'done').length;
     }
-    if (!events.size && !due) return prefs.calendarMode === 'month' ? t('planner.calendar.nothingThisMonth') : t('planner.calendar.nothingThisWeek');
-    const parts = [];
-    if (events.size) parts.push(t('planner.calendar.events', { count: events.size }));
-    if (due) parts.push(t('planner.calendar.assignmentsDue', { count: due }));
-    return parts.join(' · ');
+    if (!events.size) return prefs.calendarMode === 'month' ? t('planner.calendar.nothingThisMonth') : t('planner.calendar.nothingThisWeek');
+    return t('planner.calendar.events', { count: events.size });
   });
 
   // The selected day's agenda.
@@ -90,7 +84,7 @@
       .slice(0, 8),
   );
   const occurrencesForDay = $derived(day ? [...day.allDay, ...day.timed] : []);
-  const isEmptyDay = $derived(!occurrencesForDay.length && !day?.due.length && !day?.rows.length && !dayPages.length);
+  const isEmptyDay = $derived(!occurrencesForDay.length && !day?.rows.length && !dayPages.length);
 
   function step(dir: 1 | -1) {
     if (prefs.calendarMode === 'month') {
@@ -112,14 +106,7 @@
   }
 
   function newMenu(e: MouseEvent) {
-    ui.openMenuAt(
-      e.currentTarget as Element,
-      [
-        { label: t('planner.newEvent'), icon: 'calendar', action: () => newEvent() },
-        { label: t('planner.newAssignment'), icon: 'assignment', action: () => planner.newAssignment({ dueDate: calendar.selected }) },
-      ],
-      { alignRight: true },
-    );
+    newEvent();
   }
 
   function onKey(e: KeyboardEvent) {
@@ -212,15 +199,6 @@
           </div>
           <button class="icon-btn" onclick={newMenu} data-tip={t('planner.calendar.addToDay')}><Icon name="plus" /></button>
         </div>
-
-        {#if day?.due.length}
-          <h3 class="group-title">{t('planner.calendar.due')}</h3>
-          <div class="group">
-            {#each day.due as a (a.id)}
-              <AssignmentRow {a} compact />
-            {/each}
-          </div>
-        {/if}
 
         {#if occurrencesForDay.length}
           <h3 class="group-title">{t('planner.calendar.eventsHeading')}</h3>
