@@ -4,7 +4,7 @@ version = "3.0.0"
 description = "Samata - a fast, local-first notes workspace"
 authors = ["Kusule"]
 license = "AGPL-3.0-or-later"
-repository = "https://github.com/kusule1351-hue/thought-desk"
+repository = "https://github.com/keeojxexod/samata"
 edition = "2021"
 rust-version = "1.80"
 

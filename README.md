@@ -1,138 +1,99 @@
 <div align="center">
 
-<img src="site/public/icon.svg" width="96" height="96" alt="">
+<img src="public/logo.png" width="96" height="96" alt="Samata Logo">
 
-# Thought Desk
+# Samata
 
-**Write, plan and study in one quiet place.**
+**A fast, private, local-first workspace for notes, docs, and databases.**
 
-A free, local-first notes app for students: pages, assignments, a calendar,<br>
-flashcards and databases, all linked together. Bring a friend onto a page when you want one.
+Everything you need to write, plan, and organize — completely offline, blazingly fast, and under your control.
 
-[![Latest release](https://img.shields.io/github/v/release/kusule1351-hue/thought-desk?label=release&color=111111)](https://github.com/kusule1351-hue/thought-desk/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/kusule1351-hue/thought-desk/total?color=111111)](https://github.com/kusule1351-hue/thought-desk/releases)
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-111111)](LICENSE)
-[![Discord](https://img.shields.io/badge/chat-Discord-5865F2)](https://discord.gg/JEaUHwz5bP)
-
-[**Download for Windows**](https://thoughtdesk.org/download/windows) &nbsp;·&nbsp; [**Mac**](https://thoughtdesk.org/download/mac) &nbsp;·&nbsp; [**Linux**](https://thoughtdesk.org/download/linux) &nbsp;·&nbsp; [thoughtdesk.org](https://thoughtdesk.org)
-
-<br>
-
-<img src=".github/readme/hero.webp" alt="Two Thought Desk windows, one dark and one light, showing the same study plan as two friends write in it together">
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
+[![Tauri](https://img.shields.io/badge/Tauri-v2-24C8D8?logo=tauri&logoColor=white)](https://tauri.app)
+[![Svelte](https://img.shields.io/badge/Svelte-5-FF3E00?logo=svelte&logoColor=white)](https://svelte.dev)
+[![Rust](https://img.shields.io/badge/Rust-1.80+-orange?logo=rust&logoColor=white)](https://www.rust-lang.org)
+[![SQLite](https://img.shields.io/badge/SQLite-Local--First-003B57?logo=sqlite&logoColor=white)](https://sqlite.org)
 
 </div>
 
 <br>
 
-## Everything in one place
+## ✨ Highlights
 
-<table>
-<tr>
-<td width="50%" valign="top">
-<img src=".github/readme/write.webp" alt="A study plan page with a to-do list and a typeset formula">
-<h3>Write</h3>
-Pages inside pages, a block editor with <code>/</code> commands and Markdown shortcuts, and math you type as LaTeX: <code>$\frac{dC}{dt}$</code> becomes a real formula.
-</td>
-<td width="50%" valign="top">
-<img src=".github/readme/plan.webp" alt="The calendar, showing a month of classes and assignments">
-<h3>Plan</h3>
-Assignments sorted by when they're due, and a calendar of your classes and deadlines. Import your schedule from Canvas, Google Calendar or Outlook.
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<img src=".github/readme/organize.webp" alt="A reading list database shown as a board grouped by status">
-<h3>Organize</h3>
-Databases you can see as a table, board, gallery, list, calendar, chart, timeline or form, with formulas, relations and automations.
-</td>
-<td width="50%" valign="top">
-<img src=".github/readme/study.webp" alt="A flashcard being studied, with Again, Hard, Good and Easy buttons">
-<h3>Remember</h3>
-Write flashcards right in your notes. Spaced repetition brings each card back just before you'd forget it.
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<img src=".github/readme/together.webp" alt="A friend's words arriving in a shared page, marked with her name">
-<h3>Together</h3>
-Invite a friend to a page and write at the same time, with each other's cursors and names. Only that page is shared, and you both keep it afterwards.
-</td>
-<td width="50%" valign="top">
-<h3>And the rest</h3>
+* 🔒 **100% Local-First & Private:** All notes, databases, and attachments live directly on your device in a local SQLite database. No mandatory accounts, telemetry, or third-party cloud lock-in.
+* 🔄 **Peer-to-Peer Folder Sync:** Synchronize changes between devices using Syncthing, local shared folders, or cloud drives via distributed vector clocks, deltas, and tombstones.
+* ✍️ **CRDT-Powered Text Sync (Yjs):** Real-time, conflict-free collaborative editing engine with seamless merge and character-level history.
+* 📊 **Relational Databases:** Structure your information with tables, lists, and calendar views. Add custom properties (text, numbers, multi-select tags, dates), complex filters, and multi-column sorting.
+* 📝 **Modern Block Editor:** Slash commands (`/`), Markdown shortcuts, LaTeX math rendering with KaTeX, code blocks with syntax highlighting, task lists, and bidirectional linked mentions (`[[page]]`).
+* ⚡ **Lightweight & Resource Friendly:** Built on Tauri v2 and Svelte 5 instead of heavy Electron runtimes. Instant startup, tiny disk footprint, and minimal RAM usage.
+* 🌐 **Multi-Language Support:** Fully localized in English, Russian, and Spanish.
 
-- Tabs and split view
-- Search everything with <kbd>Ctrl</kbd> <kbd>K</kbd>
-- Quick Capture from anywhere
-- Course pages, grades and lecture notes in one click
-- Reminders before things are due
-- Light, dark and color themes
-- Export to Word and Markdown (and PDF on Windows)
-- Every shortcut can be changed
+---
 
-**[See every feature →](docs/FEATURES.md)**
-</td>
-</tr>
-</table>
+## 🛠️ Tech Stack
 
-## Yours, on your computer
+* **Core & Backend:** [Rust](https://www.rust-lang.org/), [Tauri v2](https://tauri.app/), [rusqlite](https://github.com/rusqlite/rusqlite) (bundled SQLite)
+* **Frontend:** [Svelte 5](https://svelte.dev/) (Runes), TypeScript, Vite
+* **Rich Text Editing:** [TipTap](https://tiptap.dev/), [ProseMirror](https://prosemirror.net/)
+* **Conflict Resolution & CRDT:** [Yjs](https://yjs.dev/), [yrs](https://github.com/y-crdt/ypy/tree/main/crates/yrs)
+* **Styling & Icons:** Native CSS with design tokens, SVG iconography
 
-- **Your notes stay on your computer.** Everything lives in one file on your disk and works offline. Nothing leaves it unless you write a page together with a friend, and the relay that carries that writing keeps none of it.
-- **No account needed.** Signing in is optional, and only for friends and writing together. Even then, only your profile, your friends and your invites are online.
-- **Take it with you.** Export every page to Markdown (it opens as an Obsidian vault) and every database to CSV, whenever you like.
-- **Open source.** Every line is here to read, under the [AGPL-3.0](LICENSE).
+---
 
-## Small and fast
+## 🚀 Getting Started
 
-| | Thought Desk | A typical Electron notes app |
-|---|---|---|
-| Download | **about 4 MB** | 80–200 MB |
-| Memory while open | **about 115 MB** | 300–600 MB |
+### Prerequisites
 
-Built with Rust, Tauri and Svelte on the web view your system already has, instead of shipping its own copy of Chrome. It's tested against workspaces of 7,500 pages and databases of 50,000 rows. [How it stays fast →](docs/PERFORMANCE.md)
+* [Node.js](https://nodejs.org/) (v20 or newer)
+* [Rust](https://rustup.rs/) (stable toolchain)
+* **Platform build tools:**
+  * **Windows:** Visual Studio C++ Build Tools ("Desktop development with C++")
+  * **macOS:** Xcode Command Line Tools (`xcode-select --install`)
+  * **Linux:** WebKit2GTK and build dependencies:
+    ```bash
+    sudo apt install build-essential libwebkit2gtk-4.1-dev libssl-dev libappindicator3-dev librsvg2-dev patchelf
+    ```
 
-## Download
-
-| System | Get it |
-|---|---|
-| **Windows 10 and 11** | [Installer](https://thoughtdesk.org/download/windows), about 4 MB. It isn't code-signed yet, so Windows may show "Windows protected your PC": click **More info**, then **Run anyway**. Signing through [SignPath](https://thoughtdesk.org/code-signing) is on its way, and so is a Microsoft Store version. |
-| **macOS** | [Disk image](https://thoughtdesk.org/download/mac) for Apple silicon and Intel, signed and notarized by Apple. |
-| **Linux** | [AppImage](https://thoughtdesk.org/download/linux), or the [.deb](https://thoughtdesk.org/download/linux-deb) for Ubuntu and Debian. |
-
-Thought Desk updates itself: it checks for a new version when it starts, and installs it in one click. Every version is on the [releases page](https://github.com/kusule1351-hue/thought-desk/releases).
-
-## Build from source
-
-You need Node 20+ and stable Rust (on Windows, the MSVC toolchain).
+### Installation & Development
 
 ```bash
-git clone https://github.com/kusule1351-hue/thought-desk.git
-cd thought-desk
+# 1. Clone the repository
+git clone https://github.com/keeojxexod/samata.git
+cd samata
+
+# 2. Install frontend dependencies
 npm install
-npm run app     # the desktop app, with hot reload
+
+# 3. Run the desktop application with live reload
+npm run app
 ```
 
-Tests, where your notes are stored and how the code is laid out: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+### Production Build
 
-## Contributors
+```bash
+# Compile optimized desktop installer / package
+npm run bundle
+```
 
-<table>
-<tr>
-<td align="center" width="140"><a href="https://github.com/kusule1351-hue"><img src="https://github.com/kusule1351-hue.png?size=120" width="64" height="64" alt=""><br><b>Khuselbayar Enkhmunkh</b></a><br><sub>Creator</sub></td>
-<td align="center" width="140"><a href="https://github.com/brandonrbridges"><img src="https://github.com/brandonrbridges.png?size=120" width="64" height="64" alt=""><br><b>Brandon Bridges</b></a><br><sub>Search, indexes and speed</sub></td>
-<td align="center" width="140"><a href="https://github.com/huy-victor"><img src="https://github.com/huy-victor.png?size=120" width="64" height="64" alt=""><br><b>Victor Huy</b></a><br><sub>Frozen table columns</sub></td>
-</tr>
-</table>
+---
 
-Thank you to everyone who has [contributed](https://github.com/kusule1351-hue/thought-desk/graphs/contributors).
+## 🗺️ Roadmap
 
-## Contributing
+- [x] Local-first SQLite storage architecture
+- [x] Peer-to-peer folder synchronization with CRDT vector clocks
+- [x] Yjs integration for concurrent text merge
+- [x] Full Russian localization
+- [ ] **Android & Mobile:** Touch-adapted UI and native APK builds via Tauri v2
+- [ ] **Real-time Sync Server:** Optional lightweight WebSocket relay for sub-second syncing across different networks
+- [ ] **End-to-End Encryption (E2EE):** Zero-knowledge client-side encryption for synced data
 
-Fixes, measurements and ideas are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md); contributors sign a short [Contributor License Agreement](CLA.md) once, on their first pull request. Questions, or just want to talk? Join the [Discord](https://discord.gg/JEaUHwz5bP).
+---
 
-**Want Thought Desk in your language?** Translations are JSON files, one per area of the app, and can be done a bit at a time: [docs/TRANSLATING.md](docs/TRANSLATING.md) shows how.
+## 📜 Attribution & License
 
-## License
+Samata is free and open-source software licensed under the **[GNU Affero General Public License v3.0 or later](LICENSE)**.
 
-Copyright (C) 2026 Kusule. Thought Desk is free software under the [GNU Affero General Public License](LICENSE), version 3 or later: if you distribute a modified version, or let people use one over a network, you must share its source under the same license.
+### Upstream Acknowledgment
+Samata originated as an independent fork of [Thought Desk](https://github.com/kusule1351-hue/thought-desk) by Khuselbayar Enkhmunkh and contributors. It has been extensively refactored with a local-first focus, Yjs CRDT synchronization, peer-to-peer folder sync, and new platform targets.
 
-The license covers the code, not the Thought Desk name or logo: forks and redistributed versions need their own name and logo. The interface uses [Inter](https://rsms.me/inter/) by Rasmus Andersson, under the SIL Open Font License 1.1.
+The user interface incorporates the [Inter](https://rsms.me/inter/) font family by Rasmus Andersson (SIL Open Font License 1.1).
