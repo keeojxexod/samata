@@ -20,58 +20,51 @@ Everything you need to write, plan, and organize — completely offline, blazing
 
 ## ✨ Highlights
 
-* 🔒 **100% Local-First & Private:** All notes, databases, and attachments live directly on your device in a local SQLite database. No mandatory accounts, telemetry, or third-party cloud lock-in.
-* 🔄 **Peer-to-Peer Folder Sync:** Synchronize changes between devices using Syncthing, local shared folders, or cloud drives via distributed vector clocks, deltas, and tombstones.
-* ✍️ **CRDT-Powered Text Sync (Yjs):** Real-time, conflict-free collaborative editing engine with seamless merge and character-level history.
-* 📊 **Relational Databases:** Structure your information with tables, lists, and calendar views. Add custom properties (text, numbers, multi-select tags, dates), complex filters, and multi-column sorting.
-* 📝 **Modern Block Editor:** Slash commands (`/`), Markdown shortcuts, LaTeX math rendering with KaTeX, code blocks with syntax highlighting, task lists, and bidirectional linked mentions (`[[page]]`).
-* ⚡ **Lightweight & Resource Friendly:** Built on Tauri v2 and Svelte 5 instead of heavy Electron runtimes. Instant startup, tiny disk footprint, and minimal RAM usage.
-* 🌐 **Multi-Language Support:** Fully localized in English, Russian, and Spanish.
+* 💸 **100% Free & Unrestricted:** All features are available immediately out of the box — no subscriptions, no paywalls, no trial periods, and no hidden fees.
+* 🔄 **Unlimited Sync Across Devices:** Keep all your notes and databases in sync across your computers and devices without artificial caps or cloud quotas.
+* 📝 **Modern & Fast Block Editor:** Clean, distraction-free writing with full Markdown support, LaTeX math equations (KaTeX), interactive task lists, syntax-highlighted code, and page links.
+* 📊 **Flexible Custom Databases:** Organize anything with tables, lists, and boards. Define custom fields and data types, build multi-condition filters, formulas, and sorts.
+* 🔒 **Local-First & Private:** Everything is stored locally on your device in a fast SQLite database. No mandatory accounts, telemetry, or third-party cloud lock-in.
 
 ---
 
 ## 🛠️ Tech Stack
 
-* **Core & Backend:** [Rust](https://www.rust-lang.org/), [Tauri v2](https://tauri.app/), [rusqlite](https://github.com/rusqlite/rusqlite) (bundled SQLite)
+* **Desktop Runtime:** [Rust](https://www.rust-lang.org/) + [Tauri v2](https://tauri.app/) (lightweight native WebView2 wrapper, ~115 MB RAM)
 * **Frontend:** [Svelte 5](https://svelte.dev/) (Runes), TypeScript, Vite
-* **Rich Text Editing:** [TipTap](https://tiptap.dev/), [ProseMirror](https://prosemirror.net/)
-* **Conflict Resolution & CRDT:** [Yjs](https://yjs.dev/), [yrs](https://github.com/y-crdt/ypy/tree/main/crates/yrs)
-* **Styling & Icons:** Native CSS with design tokens, SVG iconography
+* **Storage & Local Engine:** Bundled SQLite (`rusqlite`) with WAL mode
+* **Editor:** [TipTap](https://tiptap.dev/) / ProseMirror with KaTeX LaTeX typesetting
+* **Sync & Merge:** Yjs CRDTs with hybrid logical clocks (HLC)
 
 ---
 
 ## 🚀 Getting Started
 
-### Prerequisites
+### For Users
+Download the ready-to-run installer or portable version for Windows from [Releases](https://github.com/keeojxexod/samata/releases). Install and start taking notes right away — no registration or cloud setup required.
 
+### For Developers
+
+**Prerequisites:**
 * [Node.js](https://nodejs.org/) (v20 or newer)
 * [Rust](https://rustup.rs/) (stable toolchain)
-* **Platform build tools:**
-  * **Windows:** Visual Studio C++ Build Tools ("Desktop development with C++")
-  * **macOS:** Xcode Command Line Tools (`xcode-select --install`)
-  * **Linux:** WebKit2GTK and build dependencies:
-    ```bash
-    sudo apt install build-essential libwebkit2gtk-4.1-dev libssl-dev libappindicator3-dev librsvg2-dev patchelf
-    ```
+* Windows: Visual Studio C++ Build Tools ("Desktop development with C++")
 
-### Installation & Development
-
+**Run in development mode:**
 ```bash
 # 1. Clone the repository
 git clone https://github.com/keeojxexod/samata.git
 cd samata
 
-# 2. Install frontend dependencies
+# 2. Install dependencies
 npm install
 
-# 3. Run the desktop application with live reload
+# 3. Launch the desktop app with hot reload
 npm run app
 ```
 
-### Production Build
-
+**Build production installer:**
 ```bash
-# Compile optimized desktop installer / package
 npm run bundle
 ```
 
@@ -79,21 +72,22 @@ npm run bundle
 
 ## 🗺️ Roadmap
 
-- [x] Local-first SQLite storage architecture
-- [x] Peer-to-peer folder synchronization with CRDT vector clocks
-- [x] Yjs integration for concurrent text merge
-- [x] Full Russian localization
-- [ ] **Android & Mobile:** Touch-adapted UI and native APK builds via Tauri v2
-- [ ] **Real-time Sync Server:** Optional lightweight WebSocket relay for sub-second syncing across different networks
-- [ ] **End-to-End Encryption (E2EE):** Zero-knowledge client-side encryption for synced data
+- [x] Local-first SQLite database architecture with fast search
+- [x] Robust conflict-free document merge and sync engine
+- [x] Complete Russian and English localizations
+- [ ] **Android Version:** Touch-friendly UI adaptation and native Android app (.apk)
+- [ ] **Instant Real-Time Sync Server:** Lightweight self-hostable synchronization server for instant multi-device updates
+- [ ] **Linux Version:** Native desktop packages (.deb, AppImage)
+- [ ] **macOS & iOS Support:** Apple platform builds (planned for later stages)
 
 ---
 
-## 📜 Attribution & License
+## 📜 Attribution & Gratitude
+
+Samata originated as an independent fork of [Thought Desk](https://github.com/kusule1351-hue/thought-desk) by **Khuselbayar Enkhmunkh (Kusule)**.
+
+We express our deepest and most sincere gratitude to Kusule for his tremendous work, exquisite architectural craftsmanship, and immense dedication to open-source software. Without his foundational work, creating Samata would not have been possible.
 
 Samata is free and open-source software licensed under the **[GNU Affero General Public License v3.0 or later](LICENSE)**.
-
-### Upstream Acknowledgment
-Samata originated as an independent fork of [Thought Desk](https://github.com/kusule1351-hue/thought-desk) by Khuselbayar Enkhmunkh and contributors. It has been extensively refactored with a local-first focus, Yjs CRDT synchronization, peer-to-peer folder sync, and new platform targets.
 
 The user interface incorporates the [Inter](https://rsms.me/inter/) font family by Rasmus Andersson (SIL Open Font License 1.1).

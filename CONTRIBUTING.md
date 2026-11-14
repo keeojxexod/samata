@@ -65,14 +65,6 @@ big pages, a 49,000-row table and memory.
 - **AI-assisted contributions are fine,** as long as you understand the code,
   have tested it, and can answer questions about it.
 
-## Contributor License Agreement
-
-Before your first pull request can be merged, you'll be asked to sign the
-[Contributor License Agreement](CLA.md) (once, through a bot on the pull
-request). You keep the copyright to your work; the agreement lets the project
-also offer it under other terms, for example in app stores whose rules don't
-fit the AGPL, while promising it stays available as open source.
-
 ## Licence and name
 
 Contributions are released under the project's

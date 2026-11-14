@@ -23,18 +23,6 @@ cd src-tauri && cargo test --release stress -- --ignored --nocapture --exact str
 cd src-tauri && cargo test --release stress_databases -- --ignored --nocapture                # 55,000-row database benchmark
 ```
 
-## Trying accounts and writing together by hand
-
-Sign-in needs the steps in [supabase/SETUP.md](../supabase/SETUP.md) (redirect URLs, the email code template, Google and GitHub). With those done:
-
-```bash
-npm --prefix server install
-npm --prefix server run dev   # the relay, on localhost:8787, checking real sign-ins
-npm run dev                   # the interface, on localhost:1420
-```
-
-Open http://localhost:1420 in a normal window and in a private window (each has its own workspace and its own sign-in). Sign in as two different people, add each other as friends, and invite one to a page. The interface tests do all of this without accounts: they use a fake cloud shared by two browser profiles (`tests/e2e/fake-cloud.ts`) and the relay in test mode.
-
 ## Data
 
 Everything lives in one SQLite database (`samata.db`, WAL mode) plus a `files/` folder for the file library (stored under random names; the database keeps their real names). On Windows that's `%APPDATA%\app.samata.desktop\`, and **Settings → Storage** shows the exact path. Back up that folder to back up your notes.
@@ -86,5 +74,4 @@ src-tauri/src/
   files.rs               `tdfile://` protocol (byte ranges), stray-file cleanup
   stress.rs              heavy-workspace benchmark (`cargo test --release stress -- --ignored`)
   memory.rs              WebView2 suspend/trim while minimized, idle, or after Settings
-supabase/                the cloud schema: migrations, row-level security tests, and how to turn sign-in on (SETUP.md)
 ```

@@ -29,13 +29,13 @@ try {
     .catch(() => {});
 } catch {}
 const FRESH = new URLSearchParams(location.search).has('fresh');
-if (FRESH) for (const k of Object.keys(localStorage)) if (k.startsWith('samata.') || k.startsWith('thoughtdesk.')) localStorage.removeItem(k);
+if (FRESH) for (const k of Object.keys(localStorage)) if (k.startsWith('samata.')) localStorage.removeItem(k);
 // The welcome screen only shows in the preview with `?welcome` (so test runs,
 // each a "new install", go straight to the app).
 prefs.welcomed = !new URLSearchParams(location.search).has('welcome');
 const load = (): Row[] => {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem('thoughtdesk.devmock.v2') ?? '') as Row[];
+    return JSON.parse(localStorage.getItem(KEY) ?? '') as Row[];
   } catch {
     return [];
   }
@@ -178,7 +178,7 @@ const iso = (offset: number) => {
 };
 const loadPlanner = (): PlannerData | null => {
   try {
-    return JSON.parse(localStorage.getItem(PLANNER_KEY) ?? localStorage.getItem('thoughtdesk.devmock.planner.v1') ?? '') as PlannerData;
+    return JSON.parse(localStorage.getItem(PLANNER_KEY) ?? '') as PlannerData;
   } catch {
     return null;
   }
@@ -186,7 +186,7 @@ const loadPlanner = (): PlannerData | null => {
 /** File bytes as data URLs, keyed by stored name (stands in for the files/ folder). */
 const blobs: Record<string, string> = (() => {
   try {
-    return JSON.parse(localStorage.getItem(BLOBS_KEY) ?? localStorage.getItem('thoughtdesk.devmock.blobs.v1') ?? '{}');
+    return JSON.parse(localStorage.getItem(BLOBS_KEY) ?? '{}');
   } catch {
     return {};
   }
@@ -398,7 +398,7 @@ interface MockDb {
 const DB_KEY = 'samata.devmock.databases.v1';
 const dbData: MockDb = (() => {
   try {
-    return JSON.parse(localStorage.getItem(DB_KEY) ?? localStorage.getItem('thoughtdesk.devmock.databases.v1') ?? '') as MockDb;
+    return JSON.parse(localStorage.getItem(DB_KEY) ?? '') as MockDb;
   } catch {
     return { schemas: {}, rows: {} };
   }
@@ -452,7 +452,7 @@ function mockCreateDatabase(parentId: string | null, title: string, icon: string
 }
 
 // A database to look at in the preview.
-if (!FRESH && !Object.keys(dbData.schemas).length && !localStorage.getItem(DB_KEY) && !localStorage.getItem('thoughtdesk.devmock.databases.v1')) {
+if (!FRESH && !Object.keys(dbData.schemas).length && !localStorage.getItem(DB_KEY)) {
   const t = TEMPLATES.find((x) => x.key === 'reading')!;
   const books: [string, string, string, string[], number, string?][] = [
     ['The Left Hand of Darkness', 'Ursula K. Le Guin', 'finished', ['fiction'], 304, 'r5'],
