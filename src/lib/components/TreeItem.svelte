@@ -54,6 +54,7 @@
 </script>
 
 <script lang="ts">
+  import { databases } from '../databases.svelte';
   import { split } from '../split.svelte';
   import PageIcon from './PageIcon.svelte';
   import Icon from './Icon.svelte';
@@ -166,7 +167,7 @@
 >
   <span class="lead">
     <span class="glyph">
-      {#if page.icon}<span class="emoji"><PageIcon icon={page.icon} /></span>{:else}<Icon name={page.kind === 'database' ? 'database' : 'page'} />{/if}
+      {#if page.icon}<span class="emoji"><PageIcon icon={page.icon} /></span>{:else}<Icon name={page.kind === 'database' ? 'database' : (page.parentId === databases.tasksDbId ? 'check-square' : 'page')} />{/if}
     </span>
   </span>
   <span class="title">{page.title || t('common.untitled')}</span>

@@ -30,6 +30,7 @@
   const VIEW_CRUMBS: Record<string, { label: string; icon: string }> = {
     home: { label: t('common.views.home'), icon: 'home' },
     calendar: { label: t('common.views.calendar'), icon: 'calendar' },
+    tasks: { label: t('common.views.tasks'), icon: 'check-square' },
     files: { label: t('common.views.files'), icon: 'files' },
     entries: { label: t('common.views.entries'), icon: 'table' },
   };
@@ -49,6 +50,7 @@
   // A page nobody has typed in yet reads "Created", not "Edited".
   const status = $derived.by(() => {
     if (store.view === 'entries') return t('shell.rowCount', { count: databases.rowCount(ALL_PAGES_DB_ID) });
+    if (store.view === 'tasks' && databases.tasksDbId) return t('shell.rowCount', { count: databases.rowCount(databases.tasksDbId) });
     if (!page) return '';
     if (page.kind === 'database') return t('shell.rowCount', { count: databases.rowCount(page.id) });
     const untouched = page.updatedAt - page.createdAt < 1500;

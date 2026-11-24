@@ -146,6 +146,7 @@ pub struct NewRow {
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct DatabaseInput {
+    pub id: Option<String>,
     pub description: String,
     pub properties: Vec<SchemaItem>,
     pub views: Vec<SchemaItem>,
@@ -620,7 +621,13 @@ impl Db {
             check_item(a, AUTOMATION_TYPES, "automation")?;
         }
 
-        let id = insert_page(&tx, parent_id, title, icon, "", "")?;
+        let id = match input.id.as_deref().filter(|s| !s.is_empty()) {
+            Some(custom_id) => {
+                insert_page_as(&tx, custom_id, parent_id, title, icon, "", "", None, None)?;
+                custom_id.to_string()
+            }
+            None => insert_page(&tx, parent_id, title, icon, "", "")?,
+        };
         tx.execute("UPDATE pages SET kind = 'database' WHERE id = ?1", [&id])?;
         place(&tx, &id, parent_id, None)?;
         let stamp = sync::tick(&tx)?;
@@ -2080,6 +2087,7 @@ mod tests {
             "Reading list",
             "📚",
             DatabaseInput {
+                id: None,
                 description: "Books to read".into(),
                 properties: vec![
                     prop("status", "Status", "status", "a1", json!({"options": [{"id": "todo", "name": "To read"}, {"id": "done", "name": "Read"}]})),

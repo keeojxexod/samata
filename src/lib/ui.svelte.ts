@@ -119,6 +119,8 @@ class UI {
   toasts = $state<Toast[]>([]);
   /** Page whose title should take focus once shown (new page, "Rename"). */
   focusTitle = $state<string | null>(null);
+  /** Task block whose input should take focus once shown. */
+  focusTaskId = $state<string | null>(null);
   #toastId = 0;
 
   get anyModalOpen() {

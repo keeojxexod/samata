@@ -28,7 +28,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { ui } from "./lib/ui.svelte";
   import type { Page } from "./lib/types";
-  import { ALL_PAGES_DB_ID } from "./lib/types";
+  import { ALL_PAGES_DB_ID, TASKS_DB_ID } from "./lib/types";
   import Sidebar from "./lib/components/Sidebar.svelte";
   import TitleBar from "./lib/components/TitleBar.svelte";
   import PageView from "./lib/components/PageView.svelte";
@@ -142,6 +142,11 @@
     goCalendar: () => {
       resetSidebarNavToView("calendar");
       store.go("calendar");
+    },
+    goTasks: () => {
+      resetSidebarNavToView("tasks");
+      void databases.ensureTasksDatabase();
+      store.go("tasks");
     },
     goFiles: () => {
       resetSidebarNavToView("files");
@@ -305,6 +310,7 @@
           databases.load(),
           store.load(),
         ]);
+        void databases.ensureTasksDatabase();
         tabs.init();
         void warnIfFolderMissing();
         void sync.init();
@@ -502,6 +508,12 @@
           {#key store.tag}<TagView name={store.tag} />{/key}
         {:else if store.view === "calendar"}
           {#if planner.loaded}<CalendarView />{/if}
+        {:else if store.view === "tasks" || (store.view === "page" && store.currentId === TASKS_DB_ID)}
+          {#if databases.loaded}
+            {#key databases.tasksDbId}<DatabaseView id={databases.tasksDbId} />{/key}
+          {:else}
+            {@const _ = void databases.ensureTasksDatabase()}
+          {/if}
         {:else if store.view === "files"}
           {#if library.loaded}<FilesView />{/if}
         {:else if store.view === "entries"}

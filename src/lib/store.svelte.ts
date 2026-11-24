@@ -6,14 +6,14 @@ import { t } from './i18n';
 import { prefs } from './prefs.svelte';
 import { ui } from './ui.svelte';
 import type { PageMeta, PagePatch } from './types';
-import { ALL_PAGES_DB_ID } from './types';
+import { ALL_PAGES_DB_ID, TASKS_DB_ID } from './types';
 
 const SAVE_DELAY = 400;
 
 /** What fills the main area: a page, a tag's items, or an app view. */
-export type View = 'page' | 'tag' | 'home' | 'calendar' | 'files' | 'entries';
+export type View = 'page' | 'tag' | 'home' | 'calendar' | 'tasks' | 'files' | 'entries';
 export type AppView = Exclude<View, 'page' | 'tag'>;
-export const VIEWS: AppView[] = ['home', 'calendar', 'files', 'entries'];
+export const VIEWS: AppView[] = ['home', 'calendar', 'tasks', 'files', 'entries'];
 
 /** A place in the app (one step of back/forward history). */
 export interface Entry {
@@ -102,10 +102,32 @@ class Store {
     };
   }
 
+  get tasksMeta(): PageMeta {
+    const existing = this.#map?.get(TASKS_DB_ID);
+    if (existing) return existing;
+    return {
+      id: TASKS_DB_ID,
+      parentId: null,
+      title: t('common.views.tasks'),
+      icon: 'icon:check-square',
+      position: -1,
+      favorite: 0,
+      fullWidth: true,
+      showBacklinks: false,
+      createdAt: 0,
+      updatedAt: 0,
+      deletedAt: null,
+      tags: [],
+      kind: 'database',
+      sharedRoom: null,
+    };
+  }
+
   /** Pages by id. Reading it follows every change. */
   get byId(): Map<string, PageMeta> {
     void this.#ver;
     if (!this.#map.has(ALL_PAGES_DB_ID)) this.#map.set(ALL_PAGES_DB_ID, this.allPagesMeta);
+    if (!this.#map.has(TASKS_DB_ID)) this.#map.set(TASKS_DB_ID, this.tasksMeta);
     return this.#map;
   }
 
@@ -142,6 +164,7 @@ class Store {
   get placed(): Map<string, PageMeta> {
     void this.#place;
     if (!this.#map.has(ALL_PAGES_DB_ID)) this.#map.set(ALL_PAGES_DB_ID, this.allPagesMeta);
+    if (!this.#map.has(TASKS_DB_ID)) this.#map.set(TASKS_DB_ID, this.tasksMeta);
     return this.#map;
   }
 
@@ -155,6 +178,7 @@ class Store {
     this.pages = next;
     this.#map = new Map(next.map((p) => [p.id, p]));
     this.#map.set(ALL_PAGES_DB_ID, this.allPagesMeta);
+    if (!this.#map.has(TASKS_DB_ID)) this.#map.set(TASKS_DB_ID, this.tasksMeta);
     this.#index = new Map(next.map((p, i) => [p.id, i]));
     this.#ver++;
     this.#reloads++;
@@ -378,6 +402,10 @@ class Store {
       this.go('entries', { push });
       return;
     }
+    if (id === TASKS_DB_ID) {
+      this.go('tasks', { push });
+      return;
+    }
     const page = this.byId.get(id);
     if (!page || page.deletedAt) return;
     if (this.view === 'page' && this.currentId === id) return;
@@ -392,7 +420,7 @@ class Store {
     if (push) this.#push({ view: 'page', id });
   }
 
-  /** Shows Home, Assignments, Calendar, Files or Flashcards. */
+  /** Shows Home, Calendar, Tasks, Files or All entries. */
   go(view: AppView, { push = true }: { push?: boolean } = {}) {
     if (this.view === view) return;
     this.view = view;
@@ -503,6 +531,7 @@ class Store {
         : this.roots.find((p) => p.id !== removedId && !p.deletedAt);
     this.currentId = null;
     if (fallback) this.open(fallback.id);
+    else this.go('home');
   }
 
   // ---------------------------------------------------------------- editing
@@ -536,6 +565,9 @@ class Store {
 
   /** Updates a page locally right away and persists it shortly after. */
   update(id: string, patch: PagePatch, { immediate = false } = {}) {
+    if (id === TASKS_DB_ID && patch.icon !== undefined) {
+      delete patch.icon;
+    }
     const page = this.byId.get(id);
     const fields = page ? localFields(page, patch) : null;
     const now = Date.now();
@@ -603,12 +635,15 @@ class Store {
   }
 
   async trashPage(id: string) {
+    if (id === ALL_PAGES_DB_ID || id === TASKS_DB_ID) return;
     const page = this.byId.get(id);
     if (!page) return;
     try {
       await this.flush();
       await api.trashPage(id);
+      this.editOne(id, { deletedAt: Date.now() });
       this.#leave(id);
+      window.dispatchEvent(new CustomEvent('td:page-trashed', { detail: id }));
       await this.refresh();
       window.dispatchEvent(new CustomEvent('td:refresh-links'));
       ui.toast(t('app.movedToTrash', { title: page.title || t('common.untitled') }), {
@@ -633,6 +668,7 @@ class Store {
 
   /** Permanently deletes a trashed page (the Trash confirms first). */
   async deleteForever(id: string) {
+    if (id === ALL_PAGES_DB_ID || id === TASKS_DB_ID) return;
     try {
       await api.deletePage(id);
       await this.refresh();

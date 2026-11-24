@@ -47,6 +47,7 @@ export const api = {
   deletePage: (id: string) => invoke<void>('delete_page', { id }),
   emptyTrash: () => invoke<void>('empty_trash'),
   search: (query: string, limit = 30) => invoke<SearchHit[]>('search', { query, limit }),
+  searchPageIds: (query: string, op?: string) => invoke<string[]>('search_page_ids', { query, op }),
   /** Bodies of many pages at once (gone ones left out), for the workspace export. */
   /** Shares a page live in `room` (its invite code), or (null) stops sharing it here. */
   setPageShared: (id: string, room: string | null) => invoke<void>('set_page_shared', { id, room }),
@@ -148,7 +149,7 @@ export const api = {
     parentId: string | null,
     title: string,
     icon: string,
-    input: { description?: string; properties: Property[]; views: DbView[]; automations?: Automation[]; rows?: NewRow[] },
+    input: { id?: string; description?: string; properties: Property[]; views: DbView[]; automations?: Automation[]; rows?: NewRow[] },
   ) => invoke<{ page: PageMeta; database: DatabaseSchema; rows: CreatedRow[] }>('create_database', { parentId, title, icon, input }),
   updateDatabase: (id: string, description: string) => invoke<void>('update_database', { id, description }),
   saveProperty: (dbId: string, property: Property) => invoke<void>('save_property', { dbId, property }),

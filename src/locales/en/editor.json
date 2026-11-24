@@ -143,6 +143,13 @@
       "keywords": "attachment upload pdf document library",
       "@keywords": "words that also find “File” in the / menu, separated by spaces (never shown). Keep pdf (a file type)"
     },
+    "task": {
+      "title": "Task",
+      "@title": "an entry in the / menu that adds an interactive task block from the Tasks database",
+      "description": "Interactive task item from the Tasks database",
+      "keywords": "task todo issue linear action checklist",
+      "@keywords": "words that also find “Task” in the / menu, separated by spaces (never shown)"
+    },
     "assignment": {
       "title": "Assignment",
       "@title": "an entry in the / menu that adds a school assignment (homework) and links it in the page (a noun)",

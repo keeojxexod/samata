@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { flip } from 'svelte/animate';
   import Logo from './Logo.svelte';
   import PageIcon from './PageIcon.svelte';
   import Icon from './Icon.svelte';
@@ -19,7 +18,7 @@
   import { comboKeys, shortcuts, type ShortcutId } from '../shortcuts.svelte';
   import { changeLook } from '../look-transition';
   import { ui } from '../ui.svelte';
-  import { ALL_PAGES_DB_ID } from '../types';
+  import { ALL_PAGES_DB_ID, TASKS_DB_ID } from '../types';
   import { t, type MessageKey } from '../i18n';
   import { fmt } from '../i18n/format';
 
@@ -33,7 +32,7 @@
   // 20-30 recently edited pages, newest first
   const recentPages = $derived.by(() => {
     return store.all
-      .filter((p) => !p.deletedAt && p.kind !== 'database' && p.id !== ALL_PAGES_DB_ID)
+      .filter((p) => !p.deletedAt && p.kind !== 'database' && p.id !== ALL_PAGES_DB_ID && p.id !== TASKS_DB_ID && (!store.isRow(p) || p.parentId === TASKS_DB_ID))
       .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0))
       .slice(0, 30);
   });
@@ -69,6 +68,7 @@
   const nav: { view: AppView; label: string; icon: string; key: ShortcutId }[] = [
     { view: 'home', label: t('common.views.home'), icon: 'home', key: 'goHome' },
     { view: 'calendar', label: t('common.views.calendar'), icon: 'calendar', key: 'goCalendar' },
+    { view: 'tasks', label: t('common.views.tasks'), icon: 'check-square', key: 'goTasks' },
     { view: 'files', label: t('common.views.files'), icon: 'files', key: 'goFiles' },
     { view: 'entries', label: t('common.views.entries'), icon: 'table', key: 'goEntries' },
   ];
@@ -76,11 +76,13 @@
   const searchKeys = $derived(shortcuts.combos('search')[0] ? comboKeys(shortcuts.combos('search')[0]).join(' ') : '');
   const counts = $derived<Record<string, number>>({
     calendar: todayEvents,
+    tasks: databases.openTasksCount,
     files: library.live.length,
     entries: databases.rowCount(ALL_PAGES_DB_ID),
   });
   const countTips = $derived<Record<string, string>>({
     calendar: t('shell.sidebar.eventsToday', { count: todayEvents }),
+    tasks: t('shell.sidebar.tasksCount', { count: databases.openTasksCount }),
     files: t('shell.sidebar.fileCount', { count: library.live.length }),
     entries: t('shell.sidebar.entriesCount', { count: databases.rowCount(ALL_PAGES_DB_ID) }),
   });
@@ -167,7 +169,7 @@
   <nav class="views" class:scrolled={isScrolled} aria-label={t('shell.sidebar.views')}>
     {#each shownNav as n (n.view)}
       <div class="nav-row" class:active={store.view === n.view}>
-        <button class="nav-main" data-view={n.view} onclick={(e) => (e.ctrlKey || e.metaKey ? tabs.open({ view: n.view, id: null }, { focus: false }) : store.go(n.view))} onmousedown={(e) => e.button === 1 && e.preventDefault()} onauxclick={(e) => e.button === 1 && (e.preventDefault(), tabs.open({ view: n.view, id: null }, { focus: false }))} oncontextmenu={(e) => sidebarItemMenu(e, n.view)} aria-current={store.view === n.view ? 'page' : undefined} data-tip={n.label} data-tip-key={shortcuts.label(n.key)}>
+        <button class="nav-main" data-view={n.view} onclick={(e) => { if (n.view === 'tasks') void databases.ensureTasksDatabase(); (e.ctrlKey || e.metaKey ? tabs.open({ view: n.view, id: null }, { focus: false }) : store.go(n.view)); }} onmousedown={(e) => e.button === 1 && e.preventDefault()} onauxclick={(e) => e.button === 1 && (e.preventDefault(), tabs.open({ view: n.view, id: null }, { focus: false }))} oncontextmenu={(e) => sidebarItemMenu(e, n.view)} aria-current={store.view === n.view ? 'page' : undefined} data-tip={n.label} data-tip-key={shortcuts.label(n.key)}>
           <span class="lead tinted"><Icon name={n.icon} /></span>
           <span class="label">{n.label}</span>
         </button>
@@ -209,7 +211,7 @@
         </div>
         {#if !prefs.sections.databases}
           <div class="tag-list">
-            {#each databases.list.filter(d => d.id !== ALL_PAGES_DB_ID) as d (d.id)}
+            {#each databases.list.filter(d => d.id !== ALL_PAGES_DB_ID && d.id !== TASKS_DB_ID) as d (d.id)}
               {@const n = databases.rowCount(d.id)}
               <div class="nav-row db-row" class:active={openDb === d.id} class:menu-open={dbMenuFor === d.id}>
                 <button
@@ -287,7 +289,7 @@
       {#if !prefs.sections.pages}
         <div role="tree" aria-label={t('shell.sidebar.sections.recentPages')}>
           {#each recentPages as p (p.id)}
-            <div animate:flip={{ duration: 300 }}>
+            <div>
               <TreeItem page={p} recent />
             </div>
           {/each}

@@ -118,6 +118,7 @@ fn main() {
             commands::delete_page,
             commands::empty_trash,
             commands::search,
+            commands::search_page_ids,
             commands::save_file,
             commands::list_files,
             commands::update_file,

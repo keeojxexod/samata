@@ -34,6 +34,7 @@ import { FloatSafe } from './float-safe';
 import { ImageDrop } from './images';
 import { FileBlock } from './file-block';
 import { DatabaseNode } from './database-block.svelte';
+import { TaskNode } from './task-block.svelte';
 import { Flashcard, FlashcardBack, FlashcardFront } from './flashcard';
 import { Indent } from './indent';
 import { InlineMath, MathBlock } from './math';
@@ -119,6 +120,20 @@ const LinkOpener = Extension.create({
             event.preventDefault();
             openUrl(a.href).catch(ui.error);
             return true;
+          },
+          handleDOMEvents: {
+            auxclick(_view, event) {
+              if (event.button === 1) {
+                const a = (event.target as HTMLElement).closest('a[href]') as HTMLAnchorElement | null;
+                if (a) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  openUrl(a.href).catch(ui.error);
+                  return true;
+                }
+              }
+              return false;
+            },
           },
         },
       }),
@@ -279,6 +294,7 @@ export function buildExtensions(handle: BlockHandleOptions, ydoc?: YDoc, collab?
     Mention,
     FileBlock,
     DatabaseNode,
+    TaskNode,
     InlineMath,
     MathBlock,
     MathPaste,

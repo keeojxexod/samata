@@ -777,6 +777,7 @@ mod tests {
                 "Tasks",
                 "",
                 DatabaseInput {
+                    id: None,
                     description: String::new(),
                     properties: vec![
                         SchemaItem { id: "title".into(), name: "Name".into(), kind: "title".into(), config: json!({}), sort_key: "a0".into() },
@@ -983,6 +984,7 @@ mod tests {
             "Tasks DB",
             "icon:check:blue",
             DatabaseInput {
+                id: None,
                 description: "Tracking tasks".into(),
                 properties: vec![],
                 views: vec![SchemaItem {

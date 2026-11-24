@@ -43,6 +43,8 @@
   "stepOf": "Шаг {step} из {total}",
   "search": {
     "placeholder": "Поиск по страницам, заметкам, файлам...",
+    "saveAsPage": "Добавить результаты поиска как страницу",
+    "newSearchPage": "Создать страницу с результатами «{query}»",
     "nothingMatches": "Ничего не найдено по запросу «{query}»",
     "groups": {
       "recent": "Недавнее",
@@ -178,6 +180,7 @@
       "life": "Жизнь"
     },
     "iconNames": {
+      "search": "поиск",
       "bookOpen": "открытая книга",
       "notebookPen": "блокнот с ручкой",
       "notebook": "блокнот",

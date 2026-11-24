@@ -15,6 +15,7 @@ export type ShortcutId =
   | 'capture'
   | 'goHome'
   | 'goCalendar'
+  | 'goTasks'
   | 'goFiles'
   | 'goEntries'
   | 'sidebar'
@@ -78,8 +79,9 @@ export const SHORTCUTS: ShortcutDef[] = [
   { id: 'prevTab', label: t('settings.commands.prevTab'), group: 'tabs', defaults: ['Mod+Shift+Tab', 'Mod+PageUp'] },
   { id: 'goHome', label: t('common.views.home'), group: 'goTo', defaults: ['Alt+Digit1', 'Alt+Home'] },
   { id: 'goCalendar', label: t('common.views.calendar'), group: 'goTo', defaults: ['Alt+Digit2'] },
-  { id: 'goFiles', label: t('common.views.files'), group: 'goTo', defaults: ['Alt+Digit3'] },
-  { id: 'goEntries', label: t('common.views.entries'), group: 'goTo', defaults: ['Alt+Digit4'] },
+  { id: 'goTasks', label: t('common.views.tasks'), group: 'goTo', defaults: ['Alt+Digit3'] },
+  { id: 'goFiles', label: t('common.views.files'), group: 'goTo', defaults: ['Alt+Digit4'] },
+  { id: 'goEntries', label: t('common.views.entries'), group: 'goTo', defaults: ['Alt+Digit5'] },
   { id: 'sidebarNext', label: t('settings.commands.sidebarNext'), group: 'goTo', defaults: ['Alt+ArrowDown'] },
   { id: 'sidebarPrev', label: t('settings.commands.sidebarPrev'), group: 'goTo', defaults: ['Alt+ArrowUp'] },
   { id: 'calendarPrev', label: t('settings.commands.calendarPrev'), group: 'calendar', defaults: ['ArrowLeft'], bare: true },

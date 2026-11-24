@@ -31,6 +31,8 @@
     "@assignments": "the view listing homework and other school assignments",
     "calendar": "Calendar",
     "@calendar": "the calendar view",
+    "tasks": "Tasks",
+    "@tasks": "the tasks database view",
     "files": "Files",
     "@files": "the file library: every file added to the app",
     "entries": "All entries",

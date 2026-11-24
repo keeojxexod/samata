@@ -55,6 +55,11 @@
     "file": {
       "description": "Прикрепить файл из библиотеки"
     },
+    "task": {
+      "title": "Задача",
+      "description": "Интерактивная задача из базы данных",
+      "keywords": "задача дело таск todo action issue linear"
+    },
     "page": {
       "title": "Страница",
       "description": "Ссылка на новую страницу"

@@ -31,9 +31,18 @@ export interface Ctx {
   today: string;
   currentId?: string | null;
   hasLinkTo?: (row: DbRow, targetId: string) => boolean;
+  matchesContent?: (row: DbRow, rule: FilterRule) => boolean;
 }
 
 export const BACKLINKS_TO_CURRENT_PROP = 'backlinks_to_current';
+export const PAGE_CONTENT_PROP = '__page_content__';
+
+export const PAGE_CONTENT_OPS: OpInfo[] = [
+  { op: 'contains', label: t('database.ops.text.contains'), input: 'text' },
+  { op: 'notContains', label: t('database.ops.text.notContains'), input: 'text' },
+  { op: 'isNotEmpty', label: t('database.ops.isNotEmpty'), input: 'none' },
+  { op: 'isEmpty', label: t('database.ops.isEmpty'), input: 'none' },
+];
 
 // -------------------------------------------------------------------- filters
 
@@ -338,6 +347,10 @@ export function matches(row: DbRow, rule: FilterRule, p: Property, ctx: Ctx, wee
 /** Whether a rule is complete enough to apply (an empty "contains" isn't). */
 export function ruleActive(rule: FilterRule, p: Property | undefined, ctx: Ctx): boolean {
   if (rule.prop === BACKLINKS_TO_CURRENT_PROP) return true;
+  if (rule.prop === PAGE_CONTENT_PROP) {
+    if (rule.op === 'isEmpty' || rule.op === 'isNotEmpty') return true;
+    return typeof rule.value === 'string' && rule.value.trim().length > 0;
+  }
   if (!p) return false;
   const info = OPS[ctx.kind(p)].find((o) => o.op === rule.op);
   if (!info) return false;
@@ -362,6 +375,9 @@ export function filterRows(
       if (r.prop === BACKLINKS_TO_CURRENT_PROP) {
         if (!targetId || row.id === targetId) return false;
         return ctx.hasLinkTo ? ctx.hasLinkTo(row, targetId) : false;
+      }
+      if (r.prop === PAGE_CONTENT_PROP) {
+        return ctx.matchesContent ? ctx.matchesContent(row, r) : true;
       }
       return matches(row, r, props.get(r.prop)!, ctx, weekStartsSunday);
     };

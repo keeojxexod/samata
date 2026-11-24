@@ -32,6 +32,7 @@
     "backlinks": "Обратные ссылки"
   },
   "filter": {
+    "pageContent": "Содержимое страницы",
     "backlinksToCurrent": "Обратные ссылки на текущую страницу",
     "backlinksToCurrentDesc": "Содержит ссылки на текущую страницу",
     "addBacklinksToCurrent": "Обратные ссылки на текущую страницу"
@@ -60,9 +61,13 @@
     "edited": "Когда запись была изменена"
   },
   "statusOptions": {
+    "backlog": "Бэклог",
     "todo": "Не начато",
+    "inProgress": "В работе",
     "doing": "В процессе",
-    "done": "Готово"
+    "waiting": "Ожидание",
+    "done": "Готово",
+    "canceled": "Отменено"
   },
   "statusGroups": {
     "todo": "К выполнению",
@@ -471,9 +476,10 @@
   },
   "templates": {
     "priority": {
-      "low": "Низкий",
+      "urgent": "Срочный",
+      "high": "Высокий",
       "medium": "Средний",
-      "high": "Высокий"
+      "low": "Низкий"
     },
     "blank": {
       "name": "Пустая база данных",

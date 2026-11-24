@@ -53,6 +53,11 @@
       "other": "{count} entries"
     },
     "@entriesCount": "tooltip of the number beside All entries; {count} is how many entries are in the workspace",
+    "tasksCount": {
+      "one": "{count} open task",
+      "other": "{count} open tasks"
+    },
+    "@tasksCount": "tooltip of the number beside Tasks; {count} is how many tasks are open",
     "cardsToStudy": {
       "one": "{count} card to study today",
       "other": "{count} cards to study today"
@@ -85,6 +90,7 @@
       "home": "Home is hidden. Settings → Sidebar shows it again.",
       "assignments": "Assignments is hidden. Settings → Sidebar shows it again.",
       "calendar": "Calendar is hidden. Settings → Sidebar shows it again.",
+      "tasks": "Tasks is hidden. Settings → Sidebar shows it again.",
       "files": "Files is hidden. Settings → Sidebar shows it again.",
       "entries": "All entries is hidden. Settings → Sidebar shows it again.",
       "flashcards": "Flashcards is hidden. Settings → Sidebar shows it again.",

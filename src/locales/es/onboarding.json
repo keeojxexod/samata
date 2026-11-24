@@ -43,6 +43,8 @@
   "stepOf": "Paso {step} de {total}",
   "search": {
     "placeholder": "Busca páginas, tareas, eventos y archivos",
+    "saveAsPage": "Guardar búsqueda como página",
+    "newSearchPage": "Crear página con resultados «{query}»",
     "nothingMatches": "Nada coincide con “{query}”",
     "groups": {
       "recent": "Editado recientemente",

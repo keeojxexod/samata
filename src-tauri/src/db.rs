@@ -468,6 +468,10 @@ pub struct Db {
 
 impl Db {
     pub fn open(data_dir: &Path) -> Result<Self> {
+        Self::open_internal(data_dir, true)
+    }
+
+    fn open_internal(data_dir: &Path, allow_recovery: bool) -> Result<Self> {
         std::fs::create_dir_all(data_dir)?;
         let files_dir = data_dir.join("files");
         std::fs::create_dir_all(&files_dir)?;
@@ -490,46 +494,243 @@ impl Db {
         }
 
         let db_path = samata_db;
-        let conn = Connection::open(&db_path)?;
-        // auto_vacuum only takes effect on a new database (or after VACUUM):
-        // deleted pages then give their space back instead of leaving holes.
-        // The WAL is trimmed back to 16 MB after big writes.
-        conn.execute_batch(
-            "PRAGMA busy_timeout = 5000;
-             PRAGMA auto_vacuum = INCREMENTAL;
-             PRAGMA journal_mode = WAL;
-             PRAGMA synchronous = NORMAL;
-             PRAGMA foreign_keys = ON;
-             PRAGMA temp_store = MEMORY;
-             PRAGMA cache_size = -4000;
-             PRAGMA journal_size_limit = 16777216;
-             PRAGMA mmap_size = 0;",
-        )?;
-        // Opened before migrating (so the file exists); it only reads, and
-        // sees the schema the migrations leave once they've committed.
-        let reader = Connection::open_with_flags(
-            &db_path,
-            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )?;
-        // Every save resets this connection's page cache. On cloud-synced folders
-        // (Google Drive, Dropbox, OneDrive), mmap_size > 0 causes false
-        // SQLITE_CORRUPT ("database disk image is malformed") errors when sync
-        // holds locks. Keep mmap_size = 0 and set busy_timeout to 5000ms.
-        reader.execute_batch(
-            "PRAGMA busy_timeout = 5000;
-             PRAGMA query_only = ON;
-             PRAGMA temp_store = MEMORY;
-             PRAGMA cache_size = -4000;
-             PRAGMA mmap_size = 0;",
-        )?;
-        let db = Db {
-            conn: Mutex::new(conn),
-            reader: Mutex::new(reader),
-            data_dir: data_dir.to_path_buf(),
-            files_dir,
+        let try_open = || -> Result<Self> {
+            let conn = Connection::open(&db_path)?;
+            // auto_vacuum only takes effect on a new database (or after VACUUM):
+            // deleted pages then give their space back instead of leaving holes.
+            // The WAL is trimmed back to 16 MB after big writes.
+            conn.execute_batch(
+                "PRAGMA busy_timeout = 5000;
+                 PRAGMA auto_vacuum = INCREMENTAL;
+                 PRAGMA journal_mode = WAL;
+                 PRAGMA synchronous = FULL;
+                 PRAGMA foreign_keys = ON;
+                 PRAGMA temp_store = MEMORY;
+                 PRAGMA cache_size = -4000;
+                 PRAGMA journal_size_limit = 16777216;
+                 PRAGMA mmap_size = 0;",
+            )?;
+            let quick_check: std::result::Result<String, _> = conn.query_row("PRAGMA quick_check(1);", [], |r| r.get(0));
+            if let Ok(ref status) = quick_check {
+                if status != "ok" {
+                    return fail(&format!("Database corrupted: {}", status));
+                }
+            } else if let Err(e) = quick_check {
+                return fail(&format!("Database quick_check failed: {}", e));
+            }
+
+            // Opened before migrating (so the file exists); it only reads, and
+            // sees the schema the migrations leave once they've committed.
+            let reader = Connection::open_with_flags(
+                &db_path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )?;
+            // Every save resets this connection's page cache. On cloud-synced folders
+            // (Google Drive, Dropbox, OneDrive), mmap_size > 0 causes false
+            // SQLITE_CORRUPT ("database disk image is malformed") errors when sync
+            // holds locks. Keep mmap_size = 0 and set busy_timeout to 5000ms.
+            reader.execute_batch(
+                "PRAGMA busy_timeout = 5000;
+                 PRAGMA query_only = ON;
+                 PRAGMA temp_store = MEMORY;
+                 PRAGMA cache_size = -4000;
+                 PRAGMA mmap_size = 0;",
+            )?;
+            let db = Db {
+                conn: Mutex::new(conn),
+                reader: Mutex::new(reader),
+                data_dir: data_dir.to_path_buf(),
+                files_dir: files_dir.clone(),
+            };
+            db.migrate()?;
+            Ok(db)
         };
-        db.migrate()?;
-        Ok(db)
+
+        match try_open() {
+            Ok(db) => Ok(db),
+            Err(e) if allow_recovery => {
+                let err_lower = e.0.to_lowercase();
+                if err_lower.contains("malformed") || err_lower.contains("corrupt") {
+                    eprintln!("Database corrupted ({}); initiating auto-recovery...", e.0);
+                    if let Err(rec_err) = Self::recover_corrupted_database(&db_path) {
+                        eprintln!("Auto-recovery failed: {}", rec_err.0);
+                        return Err(e);
+                    }
+                    eprintln!("Database auto-recovery completed. Re-opening...");
+                    Self::open_internal(data_dir, false)
+                } else {
+                    Err(e)
+                }
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn recover_corrupted_database(db_path: &Path) -> Result<()> {
+        let timestamp = now();
+        let backup_path = db_path.with_extension(format!("corrupt.{}.db", timestamp));
+        let _ = std::fs::copy(db_path, &backup_path);
+        let wal_path = PathBuf::from(format!("{}-wal", db_path.display()));
+        if wal_path.exists() {
+            let _ = std::fs::copy(&wal_path, db_path.with_extension(format!("corrupt.{}.db-wal", timestamp)));
+        }
+        let shm_path = PathBuf::from(format!("{}-shm", db_path.display()));
+        if shm_path.exists() {
+            let _ = std::fs::copy(&shm_path, db_path.with_extension(format!("corrupt.{}.db-shm", timestamp)));
+        }
+
+        let recovering_path = db_path.with_extension("recovering.db");
+        if recovering_path.exists() {
+            let _ = std::fs::remove_file(&recovering_path);
+        }
+
+        {
+            let src = Connection::open_with_flags(
+                db_path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )?;
+            let _ = src.execute_batch("PRAGMA query_only = ON; PRAGMA mmap_size = 0;");
+
+            let dst = Connection::open(&recovering_path)?;
+            dst.execute_batch(
+                "PRAGMA journal_mode = DELETE;
+                 PRAGMA synchronous = FULL;
+                 PRAGMA foreign_keys = OFF;",
+            )?;
+
+            // 1. Fetch schema items from src
+            let mut schema_stmt = match src.prepare(
+                "SELECT type, name, tbl_name, sql FROM sqlite_master 
+                 WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'pages_fts_%' 
+                 ORDER BY CASE type WHEN 'table' THEN 1 WHEN 'index' THEN 2 WHEN 'trigger' THEN 3 ELSE 4 END"
+            ) {
+                Ok(s) => s,
+                Err(e) => return fail(&format!("Failed to read schema from corrupted db: {}", e)),
+            };
+
+            let schema_rows: Vec<(String, String, String, String)> = schema_stmt
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+                .map(|rows| rows.filter_map(|r| r.ok()).collect())
+                .unwrap_or_default();
+
+            // Create tables first
+            for (stype, name, _, sql) in &schema_rows {
+                if stype == "table" && name != "pages_fts" {
+                    let _ = dst.execute(sql, []);
+                }
+            }
+
+            // Tables to copy in order
+            let copy_order = [
+                "pages", "page_content", "page_derived", "page_links", "page_yjs",
+                "databases", "db_properties", "db_views", "db_rows", "db_automations",
+                "sync_meta", "sync_outbox", "sync_tombstones",
+                "courses", "assignments", "events", "files", "attachments", "tags",
+                "occurrence_pages", "card_reviews",
+            ];
+
+            for table in copy_order {
+                if let Ok(mut info_stmt) = src.prepare(&format!("PRAGMA table_info(\"{}\")", table)) {
+                    let cols: Vec<String> = info_stmt
+                        .query_map([], |r| r.get::<_, String>(1))
+                        .map(|rows| rows.filter_map(|r| r.ok()).collect())
+                        .unwrap_or_default();
+
+                    if !cols.is_empty() {
+                        let cols_str = cols.iter().map(|c| format!("\"{}\"", c)).collect::<Vec<_>>().join(", ");
+                        let placeholders = vec!["?"; cols.len()].join(", ");
+                        let insert_sql = format!("INSERT OR REPLACE INTO \"{}\" ({}) VALUES ({})", table, cols_str, placeholders);
+                        let select_sql = format!("SELECT {} FROM \"{}\"", cols_str, table);
+
+                        let bulk_ok = (|| -> rusqlite::Result<()> {
+                            let mut select_stmt = src.prepare(&select_sql)?;
+                            let col_count = cols.len();
+                            let rows = select_stmt.query_map([], |r| {
+                                let mut vals = Vec::with_capacity(col_count);
+                                for i in 0..col_count {
+                                    vals.push(r.get::<_, rusqlite::types::Value>(i)?);
+                                }
+                                Ok(vals)
+                            })?;
+                            let mut insert_stmt = dst.prepare(&insert_sql)?;
+                            for row in rows {
+                                let vals = row?;
+                                insert_stmt.execute(rusqlite::params_from_iter(vals))?;
+                            }
+                            Ok(())
+                        })().is_ok();
+
+                        if !bulk_ok {
+                            // Fallback to row-by-row
+                            if let Ok(mut insert_stmt) = dst.prepare(&insert_sql) {
+                                let row_sql = format!("SELECT {} FROM \"{}\" NOT INDEXED WHERE rowid = ?1", cols_str, table);
+                                if let Ok(mut row_stmt) = src.prepare(&row_sql) {
+                                    let col_count = cols.len();
+                                    for rid in 1..=50000 {
+                                        let res = row_stmt.query_row([rid], |r| {
+                                            let mut vals = Vec::with_capacity(col_count);
+                                            for i in 0..col_count {
+                                                vals.push(r.get::<_, rusqlite::types::Value>(i)?);
+                                            }
+                                            Ok(vals)
+                                        });
+                                        if let Ok(vals) = res {
+                                            let _ = insert_stmt.execute(rusqlite::params_from_iter(vals));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Ensure referential integrity between pages and derivatives
+            let _ = dst.execute("INSERT OR IGNORE INTO page_content (rid, content) SELECT rid, '' FROM pages WHERE rid NOT IN (SELECT rid FROM page_content);", []);
+            let _ = dst.execute("INSERT OR IGNORE INTO page_derived (rid) SELECT rid FROM pages WHERE rid NOT IN (SELECT rid FROM page_derived);", []);
+
+            // Rebuild FTS5 table
+            let _ = dst.execute("DROP TABLE IF EXISTS pages_fts;", []);
+            let _ = dst.execute("CREATE VIRTUAL TABLE IF NOT EXISTS pages_fts USING fts5(title, body, tokenize = 'unicode61 remove_diacritics 2');", []);
+            let _ = dst.execute("CREATE TRIGGER IF NOT EXISTS pages_fts_delete AFTER DELETE ON pages BEGIN DELETE FROM pages_fts WHERE rowid = old.rid; END;", []);
+            if let Ok(mut stmt) = dst.prepare("SELECT p.rid, p.title, coalesce(c.content, '') FROM pages p LEFT JOIN page_content c ON p.rid = c.rid") {
+                let rows = stmt.query_map([], |r| {
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+                });
+                if let Ok(rows) = rows {
+                    if let Ok(mut insert_fts) = dst.prepare("INSERT OR REPLACE INTO pages_fts (rowid, title, body) VALUES (?1, ?2, ?3)") {
+                        for row in rows.flatten() {
+                            let text = extract_text(&row.2);
+                            let _ = insert_fts.execute(params![row.0, row.1, text]);
+                        }
+                    }
+                }
+            }
+
+            // Execute indexes and triggers
+            for (stype, _, _, sql) in &schema_rows {
+                if stype == "index" || stype == "trigger" {
+                    let _ = dst.execute(sql, []);
+                }
+            }
+
+            // Copy user_version
+            let uv: i64 = src.query_row("PRAGMA user_version;", [], |r| r.get(0)).unwrap_or(0);
+            let _ = dst.execute(&format!("PRAGMA user_version = {};", uv), []);
+
+            let integrity: String = dst.query_row("PRAGMA integrity_check;", [], |r| r.get(0)).unwrap_or_default();
+            if integrity != "ok" {
+                return fail(&format!("Recovered database integrity check failed: {}", integrity));
+            }
+        }
+
+        // Cleanup WAL/SHM of the old database
+        let _ = std::fs::remove_file(&wal_path);
+        let _ = std::fs::remove_file(&shm_path);
+
+        // Replace corrupt db with recovered
+        std::fs::rename(&recovering_path, db_path)?;
+        Ok(())
     }
 
     pub(crate) fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -789,7 +990,37 @@ impl Db {
                 )?;
             }
         }
+        conn.execute_batch("DROP TRIGGER IF EXISTS pages_yjs_delete;")?;
+
+        // Re-index any pages where pages_fts is missing or has empty body while content has text
+        let missing_fts: Vec<(i64, String, String)> = {
+            let mut stmt = conn.prepare(
+                "SELECT p.rid, p.title, coalesce(c.content, '')
+                 FROM pages p
+                 LEFT JOIN page_content c ON p.rid = c.rid
+                 LEFT JOIN pages_fts f ON p.rid = f.rowid
+                 WHERE f.rowid IS NULL OR (f.body = '' AND length(c.content) > 10)",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+            })?;
+            rows.filter_map(|r| r.ok()).collect()
+        };
+        for (rid, title, content) in missing_fts {
+            let text = extract_text(&content);
+            let _ = conn.execute(
+                "INSERT OR REPLACE INTO pages_fts (rowid, title, body) VALUES (?1, ?2, ?3)",
+                params![rid, title, text],
+            );
+        }
+
         Ok(())
+    }
+
+    pub fn checkpoint(&self) {
+        if let Ok(conn) = self.conn.lock() {
+            let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        }
     }
 
     pub fn list_pages(&self) -> Result<Vec<PageMeta>> {
@@ -901,7 +1132,11 @@ impl Db {
 
         if let Some(title) = &patch.title {
             tx.execute("UPDATE pages SET title = ?1 WHERE rid = ?2", params![title, rid])?;
-            tx.execute("UPDATE pages_fts SET title = ?1 WHERE rowid = ?2", params![title, rid])?;
+            tx.execute(
+                "INSERT OR REPLACE INTO pages_fts (rowid, title, body)
+                 VALUES (?1, ?2, coalesce((SELECT body FROM pages_fts WHERE rowid = ?1), ''))",
+                params![rid, title],
+            )?;
             touched = true;
         }
         if let Some(icon) = &patch.icon {
@@ -913,9 +1148,18 @@ impl Db {
             index_content(&tx, rid, content)?;
             crate::databases::cover_changed(&tx, id, content)?;
             touched = true;
-        }
-        if let Some(text) = &patch.text {
-            tx.execute("UPDATE pages_fts SET body = ?1 WHERE rowid = ?2", params![text, rid])?;
+            let text = patch.text.as_deref().map(String::from).unwrap_or_else(|| extract_text(content));
+            tx.execute(
+                "INSERT OR REPLACE INTO pages_fts (rowid, title, body)
+                 VALUES (?1, (SELECT title FROM pages WHERE rid = ?1), ?2)",
+                params![rid, text],
+            )?;
+        } else if let Some(text) = &patch.text {
+            tx.execute(
+                "INSERT OR REPLACE INTO pages_fts (rowid, title, body)
+                 VALUES (?1, (SELECT title FROM pages WHERE rid = ?1), ?2)",
+                params![rid, text],
+            )?;
         }
         if let Some(fav) = patch.favorite {
             let v = if fav { ts } else { 0 };
@@ -1259,7 +1503,7 @@ impl Db {
 
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>> {
         let conn = self.reader();
-        let limit = limit.clamp(1, 100) as i64;
+        let limit = limit.clamp(1, 50_000) as i64;
         let tokens: Vec<String> = query
             .split_whitespace()
             .map(|t| t.replace('"', ""))
@@ -1316,100 +1560,93 @@ impl Db {
             }
         }
 
-        // Substring fallback catches what the tokenizer can't (e.g. CJK text,
-        // or a fragment in the middle of a word). Also checks candidate pages in
-        // Rust to ensure full Unicode / Cyrillic case-insensitivity.
+        // In-memory Unicode case-insensitive sweep over live pages for Cyrillic / substring queries
         if (hits.len() as i64) < limit {
             let needle = query.trim().to_lowercase();
             let stripped_needle = needle.trim_start_matches('@').trim().to_lowercase();
-            let like = format!(
-                "%{}%",
-                needle.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
-            );
-            let stripped_like = format!(
-                "%{}%",
-                stripped_needle.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
-            );
-            let mut stmt = conn.prepare(
-                "SELECT p.id, p.title, p.icon, pages_fts.body, p.updated_at
-                 FROM pages_fts JOIN pages p ON p.rid = pages_fts.rowid
+            if let Ok(mut sweep_stmt) = conn.prepare(
+                "SELECT p.id, p.title, p.icon, coalesce(pages_fts.body, ''), p.updated_at
+                 FROM pages p
+                 LEFT JOIN pages_fts ON pages_fts.rowid = p.rid
                  WHERE p.deleted_at IS NULL
-                   AND (
-                       pages_fts.title LIKE ?1 ESCAPE '\\' OR pages_fts.body LIKE ?1 ESCAPE '\\'
-                       OR pages_fts.title LIKE ?2 ESCAPE '\\' OR pages_fts.body LIKE ?2 ESCAPE '\\'
-                   )
-                 ORDER BY p.updated_at DESC LIMIT ?3",
-            )?;
-            let rows = stmt.query_map(params![like, stripped_like, limit], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, String>(3)?,
-                    r.get::<_, i64>(4)?,
-                ))
-            })?;
-            for row in rows.flatten() {
-                if hits.len() as i64 >= limit {
-                    break;
-                }
-                if hits.iter().any(|h| h.id == row.0) {
-                    continue;
-                }
-                hits.push(SearchHit {
-                    id: row.0,
-                    title: row.1,
-                    icon: row.2,
-                    snippet: excerpt(&row.3, if !stripped_needle.is_empty() { &stripped_needle } else { &needle }),
-                    updated_at: row.4,
-                });
-            }
-
-            // Unicode case-insensitive sweep over recent pages for Cyrillic / non-ASCII queries
-            if (hits.len() as i64) < limit {
-                if let Ok(mut sweep_stmt) = conn.prepare(
-                    "SELECT p.id, p.title, p.icon, pages_fts.body, p.updated_at
-                     FROM pages_fts JOIN pages p ON p.rid = pages_fts.rowid
-                     WHERE p.deleted_at IS NULL
-                     ORDER BY p.updated_at DESC LIMIT 500",
-                ) {
-                    if let Ok(rows) = sweep_stmt.query_map([], |r| {
-                        Ok((
-                            r.get::<_, String>(0)?,
-                            r.get::<_, String>(1)?,
-                            r.get::<_, String>(2)?,
-                            r.get::<_, String>(3)?,
-                            r.get::<_, i64>(4)?,
-                        ))
-                    }) {
-                        for row in rows.flatten() {
-                            if hits.len() as i64 >= limit {
-                                break;
-                            }
-                            if hits.iter().any(|h| h.id == row.0) {
-                                continue;
-                            }
-                            let title_lower = row.1.to_lowercase();
-                            let body_lower = row.3.to_lowercase();
-                            let matched = title_lower.contains(&needle)
-                                || (!stripped_needle.is_empty() && title_lower.contains(&stripped_needle))
-                                || body_lower.contains(&needle)
-                                || (!stripped_needle.is_empty() && body_lower.contains(&stripped_needle));
-                            if matched {
-                                hits.push(SearchHit {
-                                    id: row.0,
-                                    title: row.1,
-                                    icon: row.2,
-                                    snippet: excerpt(&row.3, if !stripped_needle.is_empty() { &stripped_needle } else { &needle }),
-                                    updated_at: row.4,
-                                });
-                            }
+                 ORDER BY p.updated_at DESC",
+            ) {
+                if let Ok(rows) = sweep_stmt.query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, i64>(4)?,
+                    ))
+                }) {
+                    for row in rows.flatten() {
+                        if hits.len() as i64 >= limit {
+                            break;
+                        }
+                        if hits.iter().any(|h| h.id == row.0) {
+                            continue;
+                        }
+                        let title_lower = row.1.to_lowercase();
+                        let body_lower = row.3.to_lowercase();
+                        let matched = title_lower.contains(&needle)
+                            || (!stripped_needle.is_empty() && title_lower.contains(&stripped_needle))
+                            || body_lower.contains(&needle)
+                            || (!stripped_needle.is_empty() && body_lower.contains(&stripped_needle));
+                        if matched {
+                            let snip_needle = if !stripped_needle.is_empty() && (body_lower.contains(&stripped_needle) || title_lower.contains(&stripped_needle)) {
+                                &stripped_needle
+                            } else {
+                                &needle
+                            };
+                            hits.push(SearchHit {
+                                id: row.0,
+                                title: row.1,
+                                icon: row.2,
+                                snippet: excerpt(&row.3, snip_needle),
+                                updated_at: row.4,
+                            });
                         }
                     }
                 }
             }
         }
         Ok(hits)
+    }
+
+    pub fn search_page_ids(&self, query: &str, op: Option<&str>) -> Result<Vec<String>> {
+        let op = op.unwrap_or("contains");
+        if op == "isEmpty" {
+            let conn = self.reader();
+            let mut stmt = conn.prepare(
+                "SELECT p.id FROM pages p
+                 LEFT JOIN pages_fts f ON f.rowid = p.rid
+                 WHERE p.deleted_at IS NULL AND (f.body IS NULL OR trim(f.body) = '')",
+            )?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            return Ok(rows.filter_map(|r| r.ok()).collect());
+        }
+        if op == "isNotEmpty" {
+            let conn = self.reader();
+            let mut stmt = conn.prepare(
+                "SELECT p.id FROM pages p
+                 JOIN pages_fts f ON f.rowid = p.rid
+                 WHERE p.deleted_at IS NULL AND trim(coalesce(f.body, '')) != ''",
+            )?;
+            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            return Ok(rows.filter_map(|r| r.ok()).collect());
+        }
+
+        let q = query.trim();
+        if q.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let hits = match self.search(q, 50_000) {
+            Ok(h) => h,
+            Err(_) => Vec::new(),
+        };
+        Ok(hits.into_iter().map(|h| h.id).collect())
     }
 
     /// Whether any page body (trashed ones too) contains `needle`. Used to
@@ -1821,30 +2058,38 @@ fn strip_tags(html: &str) -> String {
 /// A short window of `body` around the first occurrence of `needle`, with
 /// the match wrapped in the same markers FTS5's snippet() uses.
 fn excerpt(body: &str, needle: &str) -> String {
-    let lower = body.to_lowercase();
-    // Lowercasing can change byte lengths, so only use the match position
-    // when it maps cleanly back onto the original string.
-    let Some(byte_at) = lower.find(needle).filter(|_| lower.len() == body.len()) else {
+    let lower_body: Vec<char> = body.to_lowercase().chars().collect();
+    let lower_needle: Vec<char> = needle.to_lowercase().chars().collect();
+    if lower_needle.is_empty() {
+        return body.chars().take(90).collect();
+    }
+    let body_chars: Vec<char> = body.chars().collect();
+    let match_pos = lower_body.windows(lower_needle.len()).position(|w| w == lower_needle.as_slice());
+    let Some(start_chars) = match_pos else {
         return body.chars().take(90).collect();
     };
-    let start_chars = body[..byte_at].chars().count();
-    let needle_chars = needle.chars().count();
+    let needle_chars = lower_needle.len();
     let from = start_chars.saturating_sub(30);
-    let chars: Vec<char> = body.chars().collect();
-    let to = (start_chars + needle_chars + 60).min(chars.len());
+    let to = (start_chars + needle_chars + 60).min(body_chars.len());
     let mut out = String::new();
     if from > 0 {
         out.push('…');
     }
-    out.extend(&chars[from..start_chars]);
+    out.extend(&body_chars[from..start_chars]);
     out.push('\u{1}');
-    out.extend(&chars[start_chars..start_chars + needle_chars]);
+    out.extend(&body_chars[start_chars..(start_chars + needle_chars).min(body_chars.len())]);
     out.push('\u{2}');
-    out.extend(&chars[start_chars + needle_chars..to]);
-    if to < chars.len() {
+    out.extend(&body_chars[(start_chars + needle_chars).min(body_chars.len())..to]);
+    if to < body_chars.len() {
         out.push('…');
     }
     out
+}
+
+impl Drop for Db {
+    fn drop(&mut self) {
+        self.checkpoint();
+    }
 }
 
 #[cfg(test)]
@@ -1975,6 +2220,50 @@ mod tests {
 
         db.trash_page(&p.id).unwrap();
         assert!(db.search("lisbon", 10).unwrap().is_empty(), "trashed pages are hidden");
+    }
+
+    #[test]
+    fn search_cyrillic_and_page_content_filters() {
+        let (db, _) = temp_db();
+        let p = db.create_page(None, None, "План на неделю", "").unwrap();
+        // Update content ONLY (no text patch) with nested Cyrillic ProseMirror JSON
+        let content_json = r#"{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Купить свежие фрукты и овощи на рынке"}]}]}"#;
+        db.update_page(&p.id, PagePatch {
+            content: Some(content_json.into()),
+            ..Default::default()
+        }).unwrap();
+
+        // 1. Search by title (prefix and exact)
+        let hits_title = db.search("План", 10).unwrap();
+        assert_eq!(hits_title.first().map(|h| h.id.as_str()), Some(p.id.as_str()));
+        let hits_title_lower = db.search("план", 10).unwrap();
+        assert_eq!(hits_title_lower.first().map(|h| h.id.as_str()), Some(p.id.as_str()));
+
+        // 2. Search by body text (extracted automatically)
+        let hits_body = db.search("фрукты", 10).unwrap();
+        assert_eq!(hits_body.len(), 1);
+        assert_eq!(hits_body[0].id, p.id);
+        assert!(hits_body[0].snippet.contains('\u{1}'), "snippet marks the match");
+
+        // 3. Search mid-word substring in Cyrillic
+        let hits_sub = db.search("овощ", 10).unwrap();
+        assert_eq!(hits_sub.len(), 1);
+        assert_eq!(hits_sub[0].id, p.id);
+
+        // 4. search_page_ids
+        let ids_contains = db.search_page_ids("фрукт", Some("contains")).unwrap();
+        assert!(ids_contains.contains(&p.id));
+
+        let ids_empty = db.search_page_ids("", Some("isEmpty")).unwrap();
+        assert!(!ids_empty.contains(&p.id));
+
+        let ids_not_empty = db.search_page_ids("", Some("isNotEmpty")).unwrap();
+        assert!(ids_not_empty.contains(&p.id));
+
+        // 5. Trashed page disappears
+        db.trash_page(&p.id).unwrap();
+        assert!(db.search("фрукты", 10).unwrap().is_empty());
+        assert!(!db.search_page_ids("фрукт", Some("contains")).unwrap().contains(&p.id));
     }
 
     #[test]

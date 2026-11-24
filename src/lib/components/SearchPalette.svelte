@@ -25,6 +25,10 @@
   import { searchText, t, tEn, type TextKey } from '../i18n';
   import { fmt } from '../i18n/format';
   import type { FileMeta, SearchHit } from '../types';
+  import { ALL_PAGES_DB_ID } from '../types';
+  import { createDefaultView } from '../databases.svelte';
+  import { PAGE_CONTENT_PROP } from '../db/query';
+  import { shortId } from '../db/schema';
 
   type Label = TextKey;
 
@@ -112,6 +116,45 @@
     ui.searchOpen = false;
   }
 
+  async function saveAsPage() {
+    const q = query.trim();
+    if (!q) return;
+    close();
+    // Seed the content match so the database view renders immediately without any loading delay
+    const pageIds = hits.filter((h) => h.kind === 'page').map((h) => h.id);
+    databases.seedContentMatch('contains', q, pageIds);
+
+    const initialView = createDefaultView(ALL_PAGES_DB_ID);
+    initialView.config = {
+      ...initialView.config,
+      sorts: [{ prop: 'edited', dir: 'desc' }],
+      hidden: ['favorite', 'links', 'backlinks'],
+      filters: [
+        {
+          id: shortId(),
+          prop: PAGE_CONTENT_PROP,
+          op: 'contains',
+          value: q,
+        },
+      ],
+    };
+    await store.create(null, {
+      title: q,
+      icon: 'icon:search',
+      content: [
+        {
+          type: 'databaseBlock',
+          attrs: {
+            id: ALL_PAGES_DB_ID,
+            view: initialView.id,
+            views: [initialView],
+          },
+        },
+        { type: 'paragraph' },
+      ],
+    });
+  }
+
   /** Splits an FTS snippet into plain and highlighted runs. */
   function parts(snippet: string): { text: string; hit: boolean }[] {
     const out: { text: string; hit: boolean }[] = [];
@@ -169,38 +212,9 @@
 
   const rows = $derived.by((): Row[] => {
     const q = query.trim();
-    const qLower = q.toLowerCase();
-    const qStripped = qLower.replace(/^@/, '').trim();
     const out: Row[] = [];
 
-    // Combine in-memory store matching (instantaneous Cyrillic & @-prefixed search) with backend hits
-    const seen = new Set<string>();
-    const combinedHits: SearchHit[] = [];
-    if (q) {
-      for (const p of store.all) {
-        if (p.deletedAt) continue;
-        const titleLower = (p.title || '').toLowerCase();
-        if (titleLower.includes(qLower) || (qStripped && titleLower.includes(qStripped))) {
-          seen.add(p.id);
-          const hit = hits.find((h) => h.id === p.id);
-          combinedHits.push({
-            id: p.id,
-            title: p.title || '',
-            icon: p.icon || '',
-            snippet: hit?.snippet || '',
-            updatedAt: p.updatedAt,
-          });
-        }
-      }
-    }
-    for (const h of hits) {
-      if (!seen.has(h.id)) {
-        seen.add(h.id);
-        combinedHits.push(h);
-      }
-    }
-
-    const pages = (q ? combinedHits : hits).map(
+    const pages = hits.map(
       (hit): Row => ({
         key: `p:${hit.id}`,
         group: q ? 'pages' : 'recent',
@@ -290,6 +304,16 @@
     );
     if (!q.startsWith('#')) out.push(...tagRows);
     out.push(...rank(GOTO, q, 3).map((g): Row => ({ key: `g:${g.id}`, group: 'goTo', title: g.title, icon: g.icon, run: g.run })));
+    if (q) {
+      out.push({
+        key: 'new-search-page',
+        group: 'create',
+        title: t('onboarding.search.newSearchPage', { query: q }),
+        icon: 'search',
+        meta: t('onboarding.search.kinds.page'),
+        run: () => void saveAsPage(),
+      });
+    }
     out.push(
       {
         key: 'new-page',
@@ -407,9 +431,11 @@
       {/each}
     </div>
     <div class="foot">
-      <span class="hint"><kbd>{keyName('ArrowUp')}</kbd><kbd>{keyName('ArrowDown')}</kbd> {t('onboarding.search.navigate')}</span>
-      <span class="hint"><kbd>{keyName('Enter')}</kbd> {t('common.actions.open')}</span>
-      <span class="hint"><kbd>{keyName('Escape')}</kbd> {t('common.actions.close')}</span>
+      <div class="hints">
+        <span class="hint"><kbd>{keyName('ArrowUp')}</kbd><kbd>{keyName('ArrowDown')}</kbd> {t('onboarding.search.navigate')}</span>
+        <span class="hint"><kbd>{keyName('Enter')}</kbd> {t('common.actions.open')}</span>
+        <span class="hint"><kbd>{keyName('Escape')}</kbd> {t('common.actions.close')}</span>
+      </div>
     </div>
   {/if}
 </Modal>
@@ -541,6 +567,7 @@
   .foot {
     flex: none;
     display: flex;
+    justify-content: space-between;
     gap: 16px;
     height: 40px;
     align-items: center;
@@ -548,6 +575,12 @@
     box-shadow: inset 0 1px 0 var(--hairline);
     font-size: var(--fs-footnote);
     color: var(--text-3);
+  }
+  .hints {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-left: auto;
   }
   .hint {
     display: flex;

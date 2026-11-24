@@ -23,6 +23,15 @@ const GROUP_LABELS = {
 } satisfies Record<string, MessageKey>;
 
 function insertMention(editor: Editor, range: Range | null, id: string, kind: MentionKind) {
+  const isTask = kind === 'page' && !!databases.tasksDbId && store.byId.get(id)?.parentId === databases.tasksDbId;
+  if (isTask && range) {
+    const $from = editor.state.doc.resolve(range.from);
+    const isSolo = $from.parent.type.name === 'paragraph' && $from.parent.content.size === (range.to - range.from);
+    if (isSolo) {
+      editor.chain().focus().deleteRange({ from: $from.start(), to: $from.end() }).insertContentAt($from.start(), { type: 'taskBlock', attrs: { id } }).run();
+      return;
+    }
+  }
   const content = [{ type: 'mention', attrs: { id, kind } }, { type: 'text', text: ' ' }];
   const chain = editor.chain().focus();
   if (range) chain.insertContentAt(range, content).run();
@@ -115,7 +124,7 @@ export const MentionSuggest = Extension.create({
                   title: p.title || t('common.untitled'),
                   description: path.length ? path.join(' / ') : undefined,
                   emoji: p.icon || undefined,
-                  icon: p.icon ? undefined : (p.kind === 'database' ? 'database' : 'page'),
+                  icon: p.icon ? undefined : (p.kind === 'database' ? 'database' : (p.parentId === databases.tasksDbId ? 'check-square' : 'page')),
                   group: 'pages',
                   groupLabel: t(GROUP_LABELS.pages),
                   run: (editor, range) => insertMention(editor, range, p.id, 'page'),
@@ -235,7 +244,7 @@ export const MentionSuggest = Extension.create({
               title: p.title || t('common.untitled'),
               description,
               emoji: p.icon || undefined,
-              icon: p.icon ? undefined : (p.kind === 'database' ? 'database' : 'page'),
+              icon: p.icon ? undefined : (p.kind === 'database' ? 'database' : (p.parentId === databases.tasksDbId ? 'check-square' : 'page')),
               group: 'pages',
               groupLabel: t(GROUP_LABELS.pages),
               keywords,

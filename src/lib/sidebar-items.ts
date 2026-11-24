@@ -5,11 +5,12 @@ import { prefs } from './prefs.svelte';
 import { ui } from './ui.svelte';
 
 /** An item's id, as prefs.sidebarHidden keeps it. */
-export type SidebarItem = 'home' | 'calendar' | 'files' | 'entries' | 'favorites' | 'databases' | 'tags';
+export type SidebarItem = 'home' | 'calendar' | 'tasks' | 'files' | 'entries' | 'favorites' | 'databases' | 'tags';
 
 export const SIDEBAR_ITEMS: { key: SidebarItem; label: string }[] = [
   { key: 'home', label: t('common.views.home') },
   { key: 'calendar', label: t('common.views.calendar') },
+  { key: 'tasks', label: t('common.views.tasks') },
   { key: 'files', label: t('common.views.files') },
   { key: 'entries', label: t('common.views.entries') },
   { key: 'favorites', label: t('shell.sidebar.sections.favorites') },
@@ -21,6 +22,7 @@ export const SIDEBAR_ITEMS: { key: SidebarItem; label: string }[] = [
 const HIDDEN = {
   home: 'shell.sidebar.hidden.home',
   calendar: 'shell.sidebar.hidden.calendar',
+  tasks: 'shell.sidebar.hidden.tasks',
   files: 'shell.sidebar.hidden.files',
   entries: 'shell.sidebar.hidden.entries',
   favorites: 'shell.sidebar.hidden.favorites',

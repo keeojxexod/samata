@@ -1899,7 +1899,7 @@ html.printing .prose > :is(ul, ol) > li {
 }
 
 /* A whole block selected (via the handle or arrow keys). */
-.prose .ProseMirror-selectednode:not(img):not([data-resize-container]):not(hr):not(.database-block) {
+.prose .ProseMirror-selectednode:not(img):not([data-resize-container]):not(hr):not(.database-block):not(.task-block-wrapper) {
   border-radius: var(--r-xs);
   background: var(--selection);
   box-shadow: 0 0 0 3px var(--selection);

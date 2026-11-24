@@ -105,6 +105,11 @@ pub fn search(db: State<Db>, query: String, limit: Option<usize>) -> Result<Vec<
     db.search(&query, limit.unwrap_or(30))
 }
 
+#[tauri::command(async)]
+pub fn search_page_ids(db: State<Db>, query: String, op: Option<String>) -> Result<Vec<String>> {
+    db.search_page_ids(&query, op.as_deref())
+}
+
 /// Decodes the percent-encoding the frontend uses for header values (HTTP
 /// headers can't carry arbitrary Unicode file names).
 fn percent_decode(s: &str) -> String {

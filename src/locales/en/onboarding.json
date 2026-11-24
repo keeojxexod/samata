@@ -75,6 +75,8 @@
   "search": {
     "placeholder": "Search pages, assignments, events and files",
     "@placeholder": "placeholder of the search box (Ctrl+K)",
+    "saveAsPage": "Add search results as page",
+    "newSearchPage": "Create page with results “{query}”",
     "nothingMatches": "Nothing matches “{query}”",
     "@nothingMatches": "shown in search above the rows that create something, when nothing matches; {query} is what was typed",
     "groups": {
@@ -309,6 +311,8 @@
     },
     "@iconNames": "screen-reader names of the line icons, one per icon. The English is each icon's code name (book-open); write a short name for what the drawing shows",
     "iconNames": {
+      "search": "search",
+      "@search": "screen-reader name of a line icon in the icon picker; what it shows: search, find, magnifying glass",
       "bookOpen": "book-open",
       "@bookOpen": "screen-reader name of a line icon in the icon picker; what it shows, in its English search words: book, read, textbook, reading",
       "notebookPen": "notebook-pen",

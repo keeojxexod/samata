@@ -55,6 +55,7 @@
     "backlinks": "Backlinks"
   },
   "filter": {
+    "pageContent": "Page content",
     "backlinksToCurrent": "Backlinks to current page",
     "backlinksToCurrentDesc": "Mentions current page",
     "addBacklinksToCurrent": "Backlinks to current page"
@@ -83,12 +84,20 @@
     "edited": "When the row last changed"
   },
   "statusOptions": {
+    "backlog": "Backlog",
+    "@backlog": "name of a status option: tasks waiting to be scheduled. Written into the database when a status property is made",
     "todo": "Not started",
     "@todo": "name of a status option: the work hasn't begun. Written into the database when a status property is made",
+    "inProgress": "In progress",
+    "@inProgress": "name of a status option: the work has begun. Written into the database when a status property is made",
     "doing": "In progress",
     "@doing": "name of a status option: the work has begun. Written into the database when a status property is made",
+    "waiting": "Waiting",
+    "@waiting": "name of a status option: waiting on external dependency. Written into the database when a status property is made",
     "done": "Done",
-    "@done": "name of a status option: the work is finished. Written into the database when a status property is made"
+    "@done": "name of a status option: the work is finished. Written into the database when a status property is made",
+    "canceled": "Canceled",
+    "@canceled": "name of a status option: task was canceled. Written into the database when a status property is made"
   },
   "statusGroups": {
     "todo": "To do",
@@ -673,12 +682,14 @@
   },
   "templates": {
     "priority": {
-      "low": "Low",
-      "@low": "an option of the Priority property in the Tasks and Projects templates. Written into the database",
+      "urgent": "Urgent",
+      "@urgent": "an option of the Priority property: highest urgency. Written into the database",
+      "high": "High",
+      "@high": "an option of the Priority property in the Tasks and Projects templates. Written into the database",
       "medium": "Medium",
       "@medium": "an option of the Priority property in the Tasks and Projects templates. Written into the database",
-      "high": "High",
-      "@high": "an option of the Priority property in the Tasks and Projects templates. Written into the database"
+      "low": "Low",
+      "@low": "an option of the Priority property in the Tasks and Projects templates. Written into the database"
     },
     "blank": {
       "name": "Empty database",

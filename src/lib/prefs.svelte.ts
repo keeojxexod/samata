@@ -56,6 +56,7 @@ interface Stored {
   /** Sidebar items turned off (see SIDEBAR_ITEMS): true = hidden. */
   sidebarHidden: Record<string, boolean>;
   lastPageId: string | null;
+  tasksDbId: string | null;
   /** Last place the user was ("page", "assignments", "calendar", "files"). */
   lastView: string;
   weekStart: WeekStart;
@@ -128,6 +129,7 @@ const defaults: Stored = {
   sidebarHidden: {},
   sections: {},
   lastPageId: null,
+  tasksDbId: null,
   lastView: 'home',
   weekStart: localeWeekStart(),
   calendarMode: 'month',
@@ -178,8 +180,8 @@ function read(): Stored {
       if (stored.shortcuts) {
         if (stored.shortcuts.goHome === 'Mod+Digit1') delete stored.shortcuts.goHome;
         if (stored.shortcuts.goCalendar === 'Mod+Digit2') delete stored.shortcuts.goCalendar;
-        if (stored.shortcuts.goFiles === 'Mod+Digit3') delete stored.shortcuts.goFiles;
-        if (stored.shortcuts.goEntries === 'Mod+Digit4') delete stored.shortcuts.goEntries;
+        if (stored.shortcuts.goFiles === 'Mod+Digit3' || stored.shortcuts.goFiles === 'Alt+Digit3') delete stored.shortcuts.goFiles;
+        if (stored.shortcuts.goEntries === 'Mod+Digit4' || stored.shortcuts.goEntries === 'Alt+Digit4') delete stored.shortcuts.goEntries;
       }
       return stored;
     }
@@ -211,6 +213,7 @@ class Prefs {
   sections = $state<Record<string, boolean>>(this.#initial.sections);
   sidebarHidden = $state<Record<string, boolean>>(this.#initial.sidebarHidden);
   lastPageId = $state<string | null>(this.#initial.lastPageId);
+  tasksDbId = $state<string | null>(this.#initial.tasksDbId ?? null);
   lastView = $state(this.#initial.lastView);
   weekStart = $state<WeekStart>(this.#initial.weekStart);
   calendarMode = $state<CalendarMode>(this.#initial.calendarMode);
@@ -255,6 +258,7 @@ class Prefs {
       sections: $state.snapshot(this.sections),
       sidebarHidden: $state.snapshot(this.sidebarHidden),
       lastPageId: this.lastPageId,
+      tasksDbId: this.tasksDbId,
       lastView: this.lastView,
       weekStart: this.weekStart,
       calendarMode: this.calendarMode,

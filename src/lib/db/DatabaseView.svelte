@@ -33,10 +33,10 @@
   import { store } from "../store.svelte";
   import { ui } from "../ui.svelte";
   import { randomIcon } from "../page-icon";
-  import { OPS, ruleActive, ruleText, BACKLINKS_TO_CURRENT_PROP } from "./query";
+  import { OPS, ruleActive, ruleText, BACKLINKS_TO_CURRENT_PROP, PAGE_CONTENT_PROP } from "./query";
   import { option } from "./schema";
   import type { DbView, FilterRule, Property, ViewType } from "../types";
-  import { ALL_PAGES_DB_ID } from "../types";
+  import { ALL_PAGES_DB_ID, TASKS_DB_ID } from "../types";
   import { t, type TextKey } from "../i18n";
   type Label = TextKey;
 
@@ -62,9 +62,13 @@
   } = $props();
 
   const meta = $derived(
-    id === ALL_PAGES_DB_ID ? store.allPagesMeta : store.byId.get(id),
+    id === ALL_PAGES_DB_ID
+      ? store.allPagesMeta
+      : id === TASKS_DB_ID
+        ? (store.byId.get(id) ?? store.tasksMeta)
+        : store.byId.get(id),
   );
-  const schema = $derived(databases.schemas[id]);
+  const schema = $derived(databases.schemas[id] ?? (id === TASKS_DB_ID ? databases.tasksDefaultSchema : undefined));
   const views = $derived(
     embedded && customViews && customViews.length
       ? customViews
@@ -80,12 +84,16 @@
   }
   let search = $state("");
   let searching = $state(false);
-  const result = $derived(
-    view ? databases.query(id, view, search) : { rows: [], groups: null },
-  );
+  const result = $derived.by(() => {
+    void databases.contentVersion;
+    return view ? databases.query(id, view, search) : { rows: [], groups: null };
+  });
   const total = $derived(databases.rowCount(id));
   // Its rows are read the first time it's shown.
   const ready = $derived(databases.ready(id));
+  const hasLastResult = $derived(view ? databases.hasResult(id, view.id) : false);
+  const isContentLoading = $derived(view ? databases.hasPendingContentFilter(view) : false);
+  const isReady = $derived(ready && (hasLastResult || !isContentLoading));
   $effect(() => {
     if (!ready) void databases.ensure([id]);
   });
@@ -308,6 +316,7 @@
   }
 
   function pickIcon(e: MouseEvent) {
+    if (id === ALL_PAGES_DB_ID || id === TASKS_DB_ID) return;
     ui.pickIcon(
       e.currentTarget as Element,
       (emoji) => store.update(id, { icon: emoji }, { immediate: true }),
@@ -360,6 +369,14 @@
   function describe(r: FilterRule): string {
     if (r.prop === BACKLINKS_TO_CURRENT_PROP) {
       return t("database.filter.backlinksToCurrent");
+    }
+    if (r.prop === PAGE_CONTENT_PROP) {
+      if (r.op === 'isEmpty') return `${t('database.filter.pageContent')}: ${t('database.ops.isEmpty').toLowerCase()}`;
+      if (r.op === 'isNotEmpty') return `${t('database.filter.pageContent')}: ${t('database.ops.isNotEmpty').toLowerCase()}`;
+      const val = typeof r.value === 'string' ? r.value : '';
+      return r.op === 'notContains'
+        ? `${t('database.filter.pageContent')} ${t('database.ops.text.notContains').toLowerCase()} "${val}"`
+        : `${t('database.filter.pageContent')} ${t('database.ops.text.contains').toLowerCase()} "${val}"`;
     }
     const p = databases.prop(id, r.prop);
     if (!p) return "";
@@ -615,13 +632,18 @@
     {:else}
       <header
         class="head"
-        class:has-icon={id === ALL_PAGES_DB_ID || !!meta?.icon}
+        class:has-icon={id === ALL_PAGES_DB_ID || id === TASKS_DB_ID || !!meta?.icon}
       >
         {#if id === ALL_PAGES_DB_ID}
           <div class="db-icon static-icon" aria-hidden="true">
             <Icon name="table" size={32} />
           </div>
           <h1 class="title">{t("common.views.entries")}</h1>
+        {:else if id === TASKS_DB_ID}
+          <div class="db-icon static-icon" aria-hidden="true">
+            <Icon name="check-square" size={32} />
+          </div>
+          <h1 class="title">{t("common.views.tasks")}</h1>
         {:else}
           {#if meta?.icon}
             <button
@@ -855,7 +877,7 @@
       class:edge={!embedded && (view.type === "table" || view.type === "board")}
     >
       {#key view.id}
-        {#if !ready && !databases.showsEarly(id, view, search)}
+        {#if !isReady && !databases.showsEarly(id, view, search)}
           <div class="reading">{t("dbTable.loadingRows")}</div>
         {:else if view.type === "table"}
           <TableView

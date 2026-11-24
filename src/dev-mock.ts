@@ -46,6 +46,24 @@ const persist = () => localStorage.setItem(KEY, JSON.stringify(rows));
 /** Shared pages' Yjs state (kept in SQLite by the real backend). */
 const yjs = new Map<string, Uint8Array>();
 
+function extractText(content: string): string {
+  try {
+    const val = JSON.parse(content);
+    const out: string[] = [];
+    const walk = (v: any) => {
+      if (!v) return;
+      if (typeof v === 'object') {
+        if (typeof v.text === 'string') out.push(v.text);
+        if (v.content && Array.isArray(v.content)) v.content.forEach(walk);
+      }
+    };
+    walk(val);
+    return out.join(' ');
+  } catch {
+    return content;
+  }
+}
+
 function make(parentId: string | null, title = '', icon = '', content = ''): Row {
   const ts = Date.now();
   return {
@@ -253,6 +271,7 @@ function seedPlanner(): PlannerData {
       fc('k4', 'Nucleus', 'Holds the DNA'),
     ],
   });
+  deck.text = extractText(deck.content);
   rows.push(folder, deck);
   persist();
   const bio = {
@@ -438,6 +457,7 @@ function mockCreateRows(
 }
 function mockCreateDatabase(parentId: string | null, title: string, icon: string, input: any) {
   const page = make(parentId, title, icon);
+  if (input?.id) page.id = input.id;
   page.kind = 'database';
   rows.push(page);
   place(page.id, parentId, null);
@@ -447,6 +467,8 @@ function mockCreateDatabase(parentId: string | null, title: string, icon: string
   const automations = clone(input.automations ?? []);
   dbData.schemas[page.id] = { id: page.id, description: input.description ?? '', properties, views, automations, nextNumber: 1 };
   const created = mockCreateRows(page.id, input.rows ?? []);
+  persistDb();
+  persist();
   const { nextNumber: _n, ...database } = dbData.schemas[page.id];
   return { page: meta(page), database: clone(database), rows: created };
 }
@@ -500,6 +522,39 @@ if (!rows.some((r) => r.id === 'all-pages')) {
     title: 'Все записи',
     icon: 'table',
     position: -1,
+    favorite: 0,
+    fullWidth: true,
+    createdAt: 0,
+    updatedAt: 0,
+    deletedAt: null,
+    tags: [],
+    kind: 'database',
+    sharedRoom: null,
+    content: '',
+    text: '',
+  });
+}
+
+if (!dbData.schemas['system-tasks']) {
+  const t = TEMPLATES.find((x) => x.key === 'tasks');
+  if (t) {
+    dbData.schemas['system-tasks'] = {
+      id: 'system-tasks',
+      description: t.description ?? '',
+      properties: clone(t.properties),
+      views: clone(t.views),
+      automations: [],
+      nextNumber: 1,
+    };
+  }
+}
+if (!rows.some((r) => r.id === 'system-tasks')) {
+  rows.push({
+    id: 'system-tasks',
+    parentId: null,
+    title: 'Задачи',
+    icon: 'icon:check-square',
+    position: -2,
     favorite: 0,
     fullWidth: true,
     createdAt: 0,
@@ -913,15 +968,30 @@ mockIPC((cmd, payload) => {
         }
         return ts;
       }
+      case 'search_page_ids': {
+        const q = String(a.query ?? '').trim().toLowerCase();
+        const live = rows.filter((r) => !r.deletedAt);
+        const getText = (r: Row) => r.text || (r.content ? extractText(r.content) : '');
+        if (a.op === 'isEmpty') {
+          return live.filter((r) => !getText(r).trim()).map((r) => r.id);
+        }
+        if (a.op === 'isNotEmpty') {
+          return live.filter((r) => !!getText(r).trim()).map((r) => r.id);
+        }
+        if (!q) return [];
+        return live.filter((r) => r.title.toLowerCase().includes(q) || getText(r).toLowerCase().includes(q)).map((r) => r.id);
+      }
       case 'search': {
         const q = String(a.query ?? '').trim().toLowerCase();
         const live = rows.filter((r) => !r.deletedAt);
+        const getText = (r: Row) => r.text || (r.content ? extractText(r.content) : '');
         const hits = q
-          ? live.filter((r) => r.title.toLowerCase().includes(q) || r.text.toLowerCase().includes(q))
+          ? live.filter((r) => r.title.toLowerCase().includes(q) || getText(r).toLowerCase().includes(q))
           : [...live].sort((x, y) => y.updatedAt - x.updatedAt);
         return hits.slice(0, a.limit ?? 30).map((r) => {
-          const i = r.text.toLowerCase().indexOf(q);
-          const snippet = q && i >= 0 ? `${r.text.slice(Math.max(0, i - 30), i)}\u0001${r.text.slice(i, i + q.length)}\u0002${r.text.slice(i + q.length, i + 80)}` : '';
+          const text = getText(r);
+          const i = text.toLowerCase().indexOf(q);
+          const snippet = q && i >= 0 ? `${text.slice(Math.max(0, i - 30), i)}\u0001${text.slice(i, i + q.length)}\u0002${text.slice(i + q.length, i + 80)}` : '';
           return { id: r.id, title: r.title, icon: r.icon, snippet, updatedAt: r.updatedAt };
         });
       }

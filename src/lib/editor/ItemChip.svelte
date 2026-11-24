@@ -14,7 +14,13 @@
   import { library } from '../library.svelte';
   import { planner } from '../planner.svelte';
   import { store } from '../store.svelte';
+  import { tabs } from '../tabs.svelte';
+  import { databases } from '../databases.svelte';
+  import { option, options } from '../db/schema';
+  import { colorVar } from '../colors';
+  import type { DateValue } from '../types';
   import FileTile from '../ui/FileTile.svelte';
+  import StatusIcon from '../ui/StatusIcon.svelte';
 
   type ChipKind = 'page' | 'assignment' | 'event' | 'file';
 
@@ -54,6 +60,25 @@
   const file = $derived(kind === 'file' ? library.byId.get(id) : undefined);
   const item = $derived(page ?? assignment ?? event ?? file);
   const missing = $derived(!item || !!item.deletedAt);
+
+  const isTask = $derived(kind === 'page' && !missing && !!databases.tasksDbId && page?.parentId === databases.tasksDbId);
+  const taskRow = $derived(isTask ? databases.rows[id] : undefined);
+  const taskSchema = $derived(isTask && databases.tasksDbId ? databases.schemas[databases.tasksDbId] : undefined);
+  const statusProp = $derived(taskSchema?.properties.find((p) => p.type === 'status' || p.id === 'status'));
+  const statusVal = $derived(taskRow && statusProp ? (databases.get(taskRow, statusProp) as string | undefined) : undefined);
+  const statusOption = $derived(statusProp ? option(statusProp, statusVal) : null);
+  const isTaskDone = $derived(statusOption ? statusOption.group === 'done' : false);
+  const dueProp = $derived(taskSchema?.properties.find((p) => p.type === 'date' || p.id === 'due'));
+  const taskDue = $derived(taskRow && dueProp ? (databases.get(taskRow, dueProp) as DateValue | undefined) : undefined);
+  const priorityProp = $derived(taskSchema?.properties.find((p) => p.id === 'priority'));
+  const priorityVal = $derived(taskRow && priorityProp ? (databases.get(taskRow, priorityProp) as string | undefined) : undefined);
+  const priorityOpt = $derived(priorityProp && priorityVal ? option(priorityProp, priorityVal) : null);
+
+  $effect(() => {
+    if (isTask && databases.tasksDbId) {
+      void databases.ensure([databases.tasksDbId]);
+    }
+  });
   // In the trash, it's deleted. Not here at all: someone else's (a page
   // written together links to the other person's pages) or gone for good.
   const title = $derived(
@@ -69,9 +94,14 @@
     e.preventDefault();
     e.stopPropagation();
     if (missing) return;
+    const me = e as MouseEvent;
+    if (me.button === 1 || me.ctrlKey || me.metaKey) {
+      if (kind === 'page') tabs.openPage(id, { focus: false });
+      return;
+    }
     if (kind === 'page') {
       // Alt+click opens the page beside this one.
-      if ((e as MouseEvent).altKey) split.show(id);
+      if (me.altKey) split.show(id);
       else store.open(id);
     }
     else if (kind === 'assignment') planner.openAssignment(id);
@@ -84,10 +114,20 @@
   class="chip {kind}"
   class:block
   class:missing
+  class:task={isTask}
+  class:done={isTaskDone}
   role="link"
   tabindex="-1"
   onclick={open}
   onkeydown={(e) => e.key === 'Enter' && open(e)}
+  onmousedown={(e) => e.button === 1 && e.preventDefault()}
+  onauxclick={(e) => {
+    if (e.button === 1) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (kind === 'page') tabs.openPage(id, { focus: false });
+    }
+  }}
 >
   {#if assignment && !missing}
     <span class="chip-icon check">
@@ -99,6 +139,29 @@
         ontoggle={() => planner.toggleDone(id)}
       />
     </span>
+  {:else if isTask}
+    <button
+      type="button"
+      class="chip-task-check"
+      class:checked={isTaskDone}
+      onclick={(e) => {
+        e.stopPropagation();
+        if (!databases.tasksDbId || !statusProp) return;
+        const opts = options(statusProp);
+        if (isTaskDone) {
+          const todoOpt = opts.find((o) => o.group === 'todo') ?? opts[0];
+          if (todoOpt) databases.setCell(databases.tasksDbId, id, statusProp.id, todoOpt.id);
+        } else {
+          const doneOpt = opts.find((o) => o.group === 'done') ?? opts.find((o) => o.id === 'done') ?? opts[opts.length - 1];
+          if (doneOpt) databases.setCell(databases.tasksDbId, id, statusProp.id, doneOpt.id);
+        }
+      }}
+      aria-label={isTaskDone ? t('database.statusOptions.done') : t('database.statusOptions.todo')}
+    >
+      {#if isTaskDone}
+        <Icon name="check" size={10} />
+      {/if}
+    </button>
   {:else if file && !missing && block}
     <span class="chip-icon"><FileTile {file} size={22} thumb={false} /></span>
   {:else}
@@ -107,11 +170,23 @@
       {:else}<Icon name={kind === 'page' ? 'page' : kind === 'event' ? 'calendar' : kind === 'assignment' ? 'assignment' : 'file'} size={block ? 18 : 15} />{/if}
     </span>
   {/if}
-  <span class="chip-title" class:done={assignment?.status === 'done'}>{title}</span>
+  <span class="chip-title" class:done={assignment?.status === 'done' || isTaskDone}>{title}</span>
   {#if assignment && !missing && assignment.dueDate}
     <span class="chip-meta {urgency}">{formatDue(assignment.dueDate, assignment.dueTime, clock.today)}</span>
+  {:else if isTask && taskDue}
+    <span class="chip-meta">{formatDate(taskDue.start.slice(0, 10))}</span>
   {:else if event && !missing}
     <span class="chip-meta">{when(date ?? event.startDate, event.startTime)}</span>
+  {/if}
+  {#if isTask && statusOption && statusVal !== 'todo'}
+    <span class="chip-status" title={statusOption.name}>
+      <StatusIcon id={statusOption.id} group={statusOption.group} color={statusOption.color} size={13} />
+    </span>
+  {/if}
+  {#if isTask && priorityOpt}
+    <span class="chip-priority" style:color={colorVar(priorityOpt.color)} title={priorityOpt.name}>
+      <Icon name="flag" size={12} />
+    </span>
   {/if}
 </span>
 
@@ -147,6 +222,66 @@
   }
   .chip.page:hover {
     background: color-mix(in srgb, var(--accent) 26%, transparent);
+  }
+  .chip.task {
+    background: var(--bg-card, var(--fill));
+    border: 1px solid var(--border-subtle);
+    border-radius: 6px;
+    padding: 0.15em 0.55em;
+    gap: 0.4em;
+    transition:
+      border-color var(--dur-fast) var(--ease),
+      background-color var(--dur-fast) var(--ease),
+      opacity var(--dur-fast) var(--ease);
+  }
+  .chip.task:hover {
+    border-color: var(--border);
+    background: var(--fill);
+  }
+  .chip.task.done {
+    opacity: 0.72;
+  }
+  .chip-task-check {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 1.5px solid var(--text-4);
+    background: transparent;
+    padding: 0;
+    color: var(--bg);
+    cursor: pointer;
+    line-height: 1;
+    transition:
+      border-color var(--dur-fast) var(--ease),
+      background-color var(--dur-fast) var(--ease);
+  }
+  .chip-task-check:hover {
+    border-color: var(--accent);
+  }
+  .chip-task-check.checked {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .chip-status,
+  .chip-priority {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    line-height: 1;
+  }
+  .status-dot,
+  .priority-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--dot-color);
+    box-shadow: 0 0 0 1px var(--dot-color);
+    flex: none;
   }
   .chip.file {
     background: var(--fill-2);
@@ -226,8 +361,12 @@
     text-decoration: none !important;
   }
   .chip-title.done {
-    color: var(--text-3);
+    color: var(--text-3) !important;
     text-decoration: line-through !important;
+  }
+  .chip:hover .chip-title.done {
+    text-decoration: line-through !important;
+    text-decoration-color: var(--text-3) !important;
   }
   .chip-meta {
     font-family: var(--font-ui);

@@ -149,6 +149,10 @@ function block(n: JNode, cx: Cx): string {
     }
     case 'taskList':
       return (n.content ?? []).map((i) => listItem(i, i.attrs?.checked ? '- [x] ' : '- [ ] ', cx)).join('\n');
+    case 'taskBlock': {
+      const title = cx.titleOf(n.attrs?.id ?? '', 'page');
+      return `- [ ] ${escapeText(title)}`;
+    }
     case 'blockquote':
       return prefixLines(blocks(n.content, cx), '> ', '> ');
     case 'callout':

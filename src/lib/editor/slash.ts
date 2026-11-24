@@ -6,7 +6,7 @@ import { comboLabel } from '../shortcuts.svelte';
 import { planner } from '../planner.svelte';
 import { store } from '../store.svelte';
 import { ui } from '../ui.svelte';
-import { databases, VIEW_NAMES, createDefaultView, ALL_PAGES_DB_ID } from '../databases.svelte';
+import { databases, VIEW_NAMES, createDefaultView, ALL_PAGES_DB_ID, TASKS_DB_ID } from '../databases.svelte';
 import { shortId } from '../db/schema';
 import type { DbView } from '../types';
 import { insertFiles, insertImage, pickImageFile } from './images';
@@ -198,6 +198,23 @@ const ITEMS: (MenuEntry & { group: SlashGroup })[] = [
     },
   },
   {
+    id: 'task',
+    group: 'planner',
+    title: t('editor.slash.task.title'),
+    description: t('editor.slash.task.description'),
+    icon: 'check-square',
+    keywords: searchText('editor.slash.task.title', 'editor.slash.task.keywords'),
+    run: async (e, r) => {
+      clear(e, r).run();
+      const dbId = await databases.ensureTasksDatabase();
+      if (!dbId || e.isDestroyed) return;
+      const row = await databases.addRow(dbId, { title: '', cells: { status: 'todo' } });
+      if (!row || e.isDestroyed) return;
+      e.chain().focus().insertContent([{ type: 'taskBlock', attrs: { id: row.id } }]).run();
+      ui.focusTaskId = row.id;
+    },
+  },
+  {
     id: 'event',
     group: 'planner',
     title: t('editor.slash.event.title'),
@@ -270,7 +287,7 @@ const ITEMS: (MenuEntry & { group: SlashGroup })[] = [
               { header: t('editor.slash.linkedDatabase.menuHeader') },
               ...list.map((d) => ({
                 label: d.title || t('common.untitledDatabase'),
-                icon: d.id === ALL_PAGES_DB_ID ? 'table' : 'database',
+                icon: d.id === ALL_PAGES_DB_ID ? 'table' : (d.id === TASKS_DB_ID ? 'check-square' : 'database'),
                 hint: iconText(d.icon) || undefined,
                 action: () => {
                   if (!e.isDestroyed) {

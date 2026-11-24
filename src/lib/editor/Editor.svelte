@@ -68,6 +68,7 @@
   function save() {
     clearTimeout(timer);
     if (!dirty || !editor || editor.isDestroyed || isRemoteSync || !mounted) return;
+    if (page.deletedAt || store.byId.get(page.id)?.deletedAt) return;
     dirty = false;
     const json = editor.getJSON();
     const newContent = JSON.stringify(json);
@@ -344,15 +345,17 @@
     const appendPageLink = (e: Event) => {
       const { pageId, targetId } = (e as CustomEvent<{ pageId: string; targetId: string }>).detail;
       if (pageId !== page.id || !ed || ed.isDestroyed) return;
+      const isTask = !!databases.tasksDbId && store.byId.get(targetId)?.parentId === databases.tasksDbId;
+      const blockType = isTask ? 'taskBlock' : 'pageLink';
       // If the editor only has an empty trailing paragraph, replace or remove it before inserting
       const doc = ed.state.doc;
       const lastChild = doc.lastChild;
       if (lastChild?.type.name === 'paragraph' && lastChild.content.size === 0) {
         const from = doc.content.size - lastChild.nodeSize;
         const to = doc.content.size;
-        ed.chain().focus().deleteRange({ from, to }).insertContentAt(from, { type: 'pageLink', attrs: { id: targetId } }).run();
+        ed.chain().focus().deleteRange({ from, to }).insertContentAt(from, { type: blockType, attrs: { id: targetId } }).run();
       } else {
-        ed.chain().insertContentAt(doc.content.size, { type: 'pageLink', attrs: { id: targetId } }).run();
+        ed.chain().insertContentAt(doc.content.size, { type: blockType, attrs: { id: targetId } }).run();
       }
     };
     window.addEventListener('td:append-todo', appendTodo);

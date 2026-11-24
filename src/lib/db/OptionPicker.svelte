@@ -13,6 +13,7 @@
   import { ui } from '../ui.svelte';
   import { t } from '../i18n';
   import Rich from '../i18n/Rich.svelte';
+  import StatusIcon from '../ui/StatusIcon.svelte';
   import { STATUS_GROUPS, newOption, options as optionsOf } from './schema';
   import type { Property, SelectOption } from '../types';
 
@@ -173,7 +174,14 @@
         {@const i = shown.indexOf(o)}
         <div class="opt-row" class:active={i === active} role="option" aria-selected={picked.includes(o.id)}>
           <button class="opt" onclick={() => pick(o)} onmousemove={() => (active = i)}>
-            <span class="pill" class:status={prop.type === 'status'} style:--pill={colorVar(o.color)}><span>{o.name}</span></span>
+            <span class="pill" class:status={prop.type === 'status'} style:--pill={colorVar(o.color)}>
+              {#if prop.type === 'status'}
+                <StatusIcon id={o.id} group={o.group} color={o.color} size={13} />
+              {:else if prop.id === 'priority'}
+                <Icon name="flag" size={12} />
+              {/if}
+              <span>{o.name}</span>
+            </span>
             {#if picked.includes(o.id)}<Icon name="check" size={14} stroke={2.4} />{/if}
           </button>
           {#if allowCreate}

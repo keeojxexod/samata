@@ -56,10 +56,20 @@ function make(key: string, name: string, icon: string, description: string, titl
   };
 }
 
+export const TASK_STATUS_OPTIONS: SelectOption[] = [
+  { id: 'backlog', name: t('database.statusOptions.backlog'), color: 'gray', group: 'todo' },
+  { id: 'todo', name: t('database.statusOptions.todo'), color: 'blue', group: 'todo' },
+  { id: 'in_progress', name: t('database.statusOptions.inProgress'), color: 'yellow', group: 'doing' },
+  { id: 'waiting', name: t('database.statusOptions.waiting'), color: 'orange', group: 'doing' },
+  { id: 'done', name: t('database.statusOptions.done'), color: 'green', group: 'done' },
+  { id: 'canceled', name: t('database.statusOptions.canceled'), color: 'red', group: 'done' },
+];
+
 const priority = opts(
-  ['low', t('database.templates.priority.low'), 'gray'],
+  ['urgent', t('database.templates.priority.urgent'), 'red'],
+  ['high', t('database.templates.priority.high'), 'orange'],
   ['medium', t('database.templates.priority.medium'), 'yellow'],
-  ['high', t('database.templates.priority.high'), 'red'],
+  ['low', t('database.templates.priority.low'), 'gray'],
 );
 
 /** The habit tracker's checkboxes, named once: its Score formula adds them up by name. */
@@ -87,14 +97,14 @@ export const TEMPLATES: Template[] = [
     t('database.templates.tasks.description'),
     t('database.templates.tasks.props.title'),
     [
-      ['status', t('database.templates.tasks.props.status'), 'status', { options: STATUS_OPTIONS.map((o) => ({ ...o })) }],
+      ['status', t('database.templates.tasks.props.status'), 'status', { options: TASK_STATUS_OPTIONS.map((o) => ({ ...o })) }],
       ['due', t('database.templates.tasks.props.due'), 'date', { onCalendar: true }],
       ['priority', t('database.templates.tasks.props.priority'), 'select', { options: priority }],
       ['tags', t('common.tags'), 'tags'],
     ],
     [
-      ['board', t('database.viewNames.board'), 'board', { group: 'status' }],
       ['table', t('database.templates.tasks.views.allTasks'), 'table', { sorts: [{ prop: 'due', dir: 'asc' }] }],
+      ['board', t('database.viewNames.board'), 'board', { group: 'status' }],
       ['calendar', t('database.viewNames.calendar'), 'calendar', { dateProp: 'due' }],
     ],
   ),

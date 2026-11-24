@@ -1,6 +1,9 @@
 /** System database ID for the predefined "All entries" (All pages) database. */
 export const ALL_PAGES_DB_ID = 'all-pages';
 
+/** System database ID for the built-in Tasks database. */
+export const TASKS_DB_ID = 'system-tasks';
+
 export interface PageMeta {
   id: string;
   parentId: string | null;

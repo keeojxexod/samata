@@ -2,7 +2,7 @@
   /** A database inside a page (the editor block's contents). */
   import Icon from '../components/Icon.svelte';
   import DatabaseView from './DatabaseView.svelte';
-  import { databases, VIEW_NAMES, createDefaultView, ALL_PAGES_DB_ID } from '../databases.svelte';
+  import { databases, VIEW_NAMES, createDefaultView, ALL_PAGES_DB_ID, TASKS_DB_ID } from '../databases.svelte';
   import { store } from '../store.svelte';
   import { t } from '../i18n';
   import { shortId } from './schema';
@@ -26,7 +26,13 @@
     onviews: (views: DbView[]) => void;
   } = $props();
 
-  const meta = $derived(id === ALL_PAGES_DB_ID ? store.allPagesMeta : store.byId.get(id));
+  const meta = $derived(
+    id === ALL_PAGES_DB_ID
+      ? store.allPagesMeta
+      : id === TASKS_DB_ID
+        ? (store.byId.get(id) ?? store.tasksMeta)
+        : store.byId.get(id),
+  );
 
   // Initialize independent views if the block does not have its own views yet:
   $effect(() => {

@@ -9,7 +9,7 @@
   import { databases } from '../databases.svelte';
   import { store } from '../store.svelte';
   import { tags } from '../tags.svelte';
-  import { OPS, RELATIVE_DAYS, BACKLINKS_TO_CURRENT_PROP } from './query';
+  import { OPS, RELATIVE_DAYS, BACKLINKS_TO_CURRENT_PROP, PAGE_CONTENT_PROP, PAGE_CONTENT_OPS } from './query';
   import { shortId, typeInfo } from './schema';
   import { t } from '../i18n';
   import Rich from '../i18n/Rich.svelte';
@@ -39,6 +39,10 @@
       patch(rule.id, { prop: propId, op: 'isCurrent', value: undefined });
       return;
     }
+    if (propId === PAGE_CONTENT_PROP) {
+      patch(rule.id, { prop: propId, op: 'contains', value: '' });
+      return;
+    }
     const p = databases.prop(dbId, propId);
     patch(rule.id, { prop: propId, op: opsFor(p)[0]?.op ?? 'isNotEmpty', value: undefined });
   }
@@ -46,6 +50,10 @@
   function add(propId?: string) {
     if (propId === BACKLINKS_TO_CURRENT_PROP) {
       save([...rules, { id: shortId(), prop: BACKLINKS_TO_CURRENT_PROP, op: 'isCurrent' }]);
+      return;
+    }
+    if (propId === PAGE_CONTENT_PROP) {
+      save([...rules, { id: shortId(), prop: PAGE_CONTENT_PROP, op: 'contains', value: '' }]);
       return;
     }
     const p = (propId ? databases.prop(dbId, propId) : undefined) ?? allProps[0];
@@ -96,11 +104,31 @@
       <div class="rule">
         <span class="lead">{i === 0 ? t('dbEdit.filter.where') : (view.config.match ?? 'all') === 'all' ? t('dbEdit.filter.and') : t('dbEdit.filter.or')}</span>
         <select class="pop-input" value={rule.prop} onchange={(e) => setProp(rule, (e.currentTarget as HTMLSelectElement).value)} aria-label={t('dbEdit.filter.property')}>
+          <option value={PAGE_CONTENT_PROP}>{t('database.filter.pageContent')}</option>
           <option value={BACKLINKS_TO_CURRENT_PROP}>{t('database.filter.backlinksToCurrent')}</option>
           {#each allProps as q (q.id)}<option value={q.id}>{q.name || typeInfo(q.type).label}</option>{/each}
         </select>
         <button class="icon-btn small" onclick={() => save(rules.filter((r) => r.id !== rule.id))} aria-label={t('dbEdit.filter.remove')} data-tip={t('common.actions.remove')}><Icon name="x" size={13} /></button>
       </div>
+    {:else if rule.prop === PAGE_CONTENT_PROP}
+      {@const info = PAGE_CONTENT_OPS.find((o) => o.op === rule.op)}
+      <div class="rule">
+        <span class="lead">{i === 0 ? t('dbEdit.filter.where') : (view.config.match ?? 'all') === 'all' ? t('dbEdit.filter.and') : t('dbEdit.filter.or')}</span>
+        <select class="pop-input" value={rule.prop} onchange={(e) => setProp(rule, (e.currentTarget as HTMLSelectElement).value)} aria-label={t('dbEdit.filter.property')}>
+          <option value={PAGE_CONTENT_PROP}>{t('database.filter.pageContent')}</option>
+          <option value={BACKLINKS_TO_CURRENT_PROP}>{t('database.filter.backlinksToCurrent')}</option>
+          {#each allProps as q (q.id)}<option value={q.id}>{q.name || typeInfo(q.type).label}</option>{/each}
+        </select>
+        <select class="pop-input op" value={rule.op} onchange={(e) => patch(rule.id, { op: (e.currentTarget as HTMLSelectElement).value })} aria-label={t('dbEdit.filter.test')}>
+          {#each PAGE_CONTENT_OPS as o (o.op)}<option value={o.op}>{o.label}</option>{/each}
+        </select>
+        <button class="icon-btn small" onclick={() => save(rules.filter((r) => r.id !== rule.id))} aria-label={t('dbEdit.filter.remove')} data-tip={t('common.actions.remove')}><Icon name="x" size={13} /></button>
+      </div>
+      {#if info && info.input !== 'none'}
+        <div class="value">
+          <input class="pop-input" value={(rule.value as string) ?? ''} placeholder={t('dbEdit.filter.typeValue')} oninput={(e) => patch(rule.id, { value: (e.currentTarget as HTMLInputElement).value })} aria-label={t('dbEdit.filter.value')} />
+        </div>
+      {/if}
     {:else}
       {@const p = databases.prop(dbId, rule.prop)}
       {@const info = opsFor(p).find((o) => o.op === rule.op)}
@@ -108,6 +136,7 @@
         <span class="lead">{i === 0 ? t('dbEdit.filter.where') : (view.config.match ?? 'all') === 'all' ? t('dbEdit.filter.and') : t('dbEdit.filter.or')}</span>
         <select class="pop-input" value={rule.prop} onchange={(e) => setProp(rule, (e.currentTarget as HTMLSelectElement).value)} aria-label={t('dbEdit.filter.property')}>
           {#if !p}<option value={rule.prop} disabled>{t('dbEdit.filter.deletedProperty')}</option>{/if}
+          <option value={PAGE_CONTENT_PROP}>{t('database.filter.pageContent')}</option>
           <option value={BACKLINKS_TO_CURRENT_PROP}>{t('database.filter.backlinksToCurrent')}</option>
           {#each allProps as q (q.id)}<option value={q.id}>{q.name || typeInfo(q.type).label}</option>{/each}
         </select>

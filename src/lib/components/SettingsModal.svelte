@@ -156,6 +156,7 @@
   const SHOW_IN_SIDEBAR = {
     home: 'settings.sidebar.show.home',
     calendar: 'settings.sidebar.show.calendar',
+    tasks: 'settings.sidebar.show.tasks',
     files: 'settings.sidebar.show.files',
     entries: 'settings.sidebar.show.entries',
     favorites: 'settings.sidebar.show.favorites',

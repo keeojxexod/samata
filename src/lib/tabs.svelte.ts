@@ -10,6 +10,7 @@ import { t, type MessageKey, type PluralKey } from './i18n';
 import { prefs } from './prefs.svelte';
 import { planner } from './planner.svelte';
 import { store, VIEWS, type AppView, type Entry, type Nav, type View } from './store.svelte';
+import { ALL_PAGES_DB_ID, TASKS_DB_ID } from './types';
 
 export interface Tab {
   id: string;
@@ -26,6 +27,7 @@ export interface Tab {
 const VIEW_LABELS: Record<AppView, { title: Exclude<MessageKey, PluralKey>; icon: string }> = {
   home: { title: 'common.views.home', icon: 'home' },
   calendar: { title: 'common.views.calendar', icon: 'calendar' },
+  tasks: { title: 'common.views.tasks', icon: 'check-square' },
   files: { title: 'common.views.files', icon: 'files' },
   entries: { title: 'common.views.entries', icon: 'table' },
 };
@@ -52,6 +54,8 @@ class Tabs {
   /** A place's name and icon: a page's own, or the view's. */
   label(place: Entry): { title: string; icon: string; pageIcon: string } {
     if (place.view === 'page') {
+      if (place.id === TASKS_DB_ID) return { title: t('common.views.tasks'), icon: 'check-square', pageIcon: '' };
+      if (place.id === ALL_PAGES_DB_ID) return { title: t('common.views.entries'), icon: 'table', pageIcon: '' };
       const p = place.id ? store.byId.get(place.id) : undefined;
       const db = p?.kind === 'database';
       return { title: p?.title || (db ? t('common.untitledDatabase') : t('common.untitled')), icon: db ? 'database' : 'page', pageIcon: p?.icon ?? '' };
@@ -104,6 +108,8 @@ class Tabs {
   }
 
   openPage(id: string, opts?: { focus?: boolean; live?: string | null }): Tab {
+    if (id === ALL_PAGES_DB_ID) return this.open({ view: 'entries', id: null }, opts);
+    if (id === TASKS_DB_ID) return this.open({ view: 'tasks', id: null }, opts);
     return this.open({ view: 'page', id }, opts);
   }
 
@@ -139,6 +145,26 @@ class Tabs {
     this.onClose?.(tab);
   }
 
+  /** Closes any open tab showing the given page id, or redirects to Home if it's the last tab. */
+  closePage(id: string) {
+    for (const tab of this.list.slice()) {
+      const place = this.placeOf(tab);
+      if (place.view === 'page' && place.id === id) {
+        if (this.list.length > 1) {
+          this.close(tab.id);
+        } else {
+          tab.place = { view: 'home', id: null };
+          tab.nav = { history: [{ view: 'home', id: null }], index: 0 };
+          store.go('home');
+        }
+      } else if (tab.nav) {
+        tab.nav.history = tab.nav.history.filter((e) => !(e.view === 'page' && e.id === id));
+        if (!tab.nav.history.length) tab.nav.history = [{ view: 'home', id: null }];
+        tab.nav.index = Math.min(tab.nav.index, tab.nav.history.length - 1);
+      }
+    }
+  }
+
   /** The next (1) or previous (-1) tab, wrapping around. */
   step(dir: 1 | -1) {
     if (this.list.length < 2) return;
@@ -148,3 +174,10 @@ class Tabs {
 }
 
 export const tabs = new Tabs();
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('td:page-trashed', (e: Event) => {
+    const id = (e as CustomEvent<string>).detail;
+    if (id) tabs.closePage(id);
+  });
+}

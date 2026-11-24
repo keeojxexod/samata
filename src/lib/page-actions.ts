@@ -14,6 +14,7 @@ import { exportImage } from './export-images';
 import { split } from './split.svelte';
 import { tabs } from './tabs.svelte';
 import { databases } from './databases.svelte';
+import { ALL_PAGES_DB_ID, TASKS_DB_ID } from './types';
 import { t } from './i18n';
 import { fmt } from './i18n/format';
 
@@ -129,11 +130,17 @@ function databaseMenuItems(id: string, sidebar: boolean): MenuItem[] {
           },
         ]
       : []),
-    { label: t('common.actions.duplicate'), icon: 'copy', hint: t('pages.menu.duplicateWithRows'), action: () => void store.duplicate(id) },
-    { separator: true },
-    { label: t('pages.menu.exportCsv'), icon: 'download', hint: view?.name, action: () => view && void databases.exportCsv(id, view.id) },
-    { separator: true },
-    { label: t('common.actions.moveToTrash'), icon: 'trash', danger: true, action: () => void store.trashPage(id) },
+    ...(id !== TASKS_DB_ID && id !== ALL_PAGES_DB_ID
+      ? [
+          { label: t('common.actions.duplicate'), icon: 'copy', hint: t('pages.menu.duplicateWithRows'), action: () => void store.duplicate(id) },
+          { separator: true },
+          { label: t('pages.menu.exportCsv'), icon: 'download', hint: view?.name, action: () => view && void databases.exportCsv(id, view.id) },
+          { separator: true },
+          { label: t('common.actions.moveToTrash'), icon: 'trash', danger: true, action: () => void store.trashPage(id) },
+        ]
+      : [
+          { label: t('pages.menu.exportCsv'), icon: 'download', hint: view?.name, action: () => view && void databases.exportCsv(id, view.id) },
+        ]),
     { separator: true },
     { header: t('pages.menu.databaseInfo', { count: databases.rowCount(id), date: createdOn(page.createdAt) }) },
   ];
