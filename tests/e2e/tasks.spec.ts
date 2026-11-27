@@ -36,9 +36,10 @@ test('typing /task inserts an interactive task block into page editor', async ({
   const taskStrip = page.locator('.task-strip').first();
   await expect(taskStrip).toBeVisible({ timeout: 10000 });
 
-  // Verify elements inside task strip: checkbox and input are visible by default
+  // Verify elements inside task strip: checkbox and content slot are visible by default
   await expect(taskStrip.locator('.task-check')).toBeVisible();
-  const input = taskStrip.locator('.task-input');
+  const slot = taskStrip.locator('.task-content-slot');
+  const input = taskStrip.locator('.task-content-dom');
   await expect(input).toBeVisible();
 
   // Hover reveals empty property chips and open button
@@ -46,13 +47,14 @@ test('typing /task inserts an interactive task block into page editor', async ({
   await expect(taskStrip.locator('.open-btn')).toBeVisible();
 
   // Type task title quickly
-  await input.pressSequentially('Buy coffee', { delay: 20 });
-  await expect(input).toHaveValue('Buy coffee');
+  await input.click();
+  await page.keyboard.type('Buy coffee', { delay: 20 });
+  await expect(input).toHaveText('Buy coffee');
 
   // Click checkbox to toggle completed state
   await taskStrip.locator('.task-check').click();
   await expect(taskStrip.locator('.task-check.checked')).toBeVisible();
-  await expect(input).toHaveClass(/done/);
+  await expect(slot).toHaveClass(/done/);
 
   // Toggle back
   await taskStrip.locator('.task-check').click();
@@ -80,7 +82,7 @@ test('typing /task inserts an interactive task block into page editor', async ({
   await expect(page.locator('.db-pop.popover')).toHaveCount(0);
 
   // Press Enter on task item to create a new task
-  await input.focus();
+  await input.click();
   await page.keyboard.press('Enter');
   await page.waitForTimeout(300);
 
@@ -88,11 +90,11 @@ test('typing /task inserts an interactive task block into page editor', async ({
   await expect(page.locator('.task-strip')).toHaveCount(2);
 
   // The newly created task strip should be focused and empty
-  const secondInput = page.locator('.task-strip').nth(1).locator('.task-input');
-  await expect(secondInput).toHaveValue('');
+  const secondInput = page.locator('.task-strip').nth(1).locator('.task-content-dom');
+  await expect(secondInput).toHaveText('');
 
   // Pressing Enter on empty task dismisses it (exit list mode)
-  await secondInput.press('Enter');
+  await page.keyboard.press('Enter');
   await page.waitForTimeout(300);
   await expect(page.locator('.task-strip')).toHaveCount(1);
 });
@@ -102,10 +104,10 @@ test('mentioning a task page via @ inserts a taskBlock', async ({ page }) => {
 
   // Open an editable page
   await page.click('.sidebar >> text=Study plan');
-  const editor = page.locator('.prose, .tiptap');
+  const editor = page.locator('.prose');
   await expect(editor.first()).toBeVisible({ timeout: 10000 });
-  await editor.first().click();
-  await page.keyboard.press('Control+End');
+  await editor.first().locator('p').last().click();
+  await page.keyboard.press('End');
   await page.keyboard.press('Enter');
 
   // Type /task to create a task with a known title
@@ -114,15 +116,14 @@ test('mentioning a task page via @ inserts a taskBlock', async ({ page }) => {
   await page.keyboard.press('Enter');
   const taskStrip = page.locator('.task-strip').first();
   await expect(taskStrip).toBeVisible({ timeout: 10000 });
-  await taskStrip.locator('.task-input').fill('SpecialTaskForMention');
-  // Blur input to ensure save
-  await taskStrip.locator('.task-input').blur();
+  await taskStrip.locator('.task-content-dom').click();
+  await page.keyboard.type('SpecialTaskForMention');
   await page.waitForTimeout(400);
 
-  // Now create a new line and mention this task
-  await editor.first().click();
-  await page.keyboard.press('Control+End');
+  // Now create a new paragraph at the end of the page and mention this task
+  await page.locator('.tail').click();
   await page.keyboard.press('Enter');
+  await page.waitForTimeout(200);
   await page.keyboard.type('@SpecialTask');
   await page.waitForTimeout(500);
 

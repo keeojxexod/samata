@@ -13,6 +13,7 @@ import { store } from '../store.svelte';
 import type { PageMeta, SearchHit } from '../types';
 import type { MentionKind } from './page-link';
 import { rankGroups, suggestionRenderer, mentionPluginKey, shouldShowSuggestion, type MenuEntry } from './suggestion.svelte';
+import { inlineContentFromMeta } from './rich-title';
 
 /** The "@" and "#" menu's sections and what each is called. */
 const GROUP_LABELS = {
@@ -28,7 +29,20 @@ function insertMention(editor: Editor, range: Range | null, id: string, kind: Me
     const $from = editor.state.doc.resolve(range.from);
     const isSolo = $from.parent.type.name === 'paragraph' && $from.parent.content.size === (range.to - range.from);
     if (isSolo) {
-      editor.chain().focus().deleteRange({ from: $from.start(), to: $from.end() }).insertContentAt($from.start(), { type: 'taskBlock', attrs: { id } }).run();
+      const p = store.byId.get(id);
+      const inlineContent = inlineContentFromMeta(p?.title ?? '', p?.titleRich);
+      const paraFrom = $from.before();
+      const paraTo = $from.after();
+      editor
+        .chain()
+        .focus()
+        .deleteRange({ from: paraFrom, to: paraTo })
+        .insertContentAt(paraFrom, {
+          type: 'taskBlock',
+          attrs: { id },
+          ...(inlineContent.length ? { content: inlineContent } : {}),
+        })
+        .run();
       return;
     }
   }

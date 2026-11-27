@@ -1,8 +1,8 @@
 <script lang="ts">
   import PageIcon from './PageIcon.svelte';
-  import { onMount, tick } from 'svelte';
   import Icon from './Icon.svelte';
   import Editor from '../editor/Editor.svelte';
+  import TitleEditor from '../editor/TitleEditor.svelte';
   import Backlinks from '../ui/LinkedMentions.svelte';
   import TagRow from '../ui/TagRow.svelte';
   import RowProperties from '../db/RowProperties.svelte';
@@ -29,7 +29,8 @@
 
   // Live metadata (title/icon/width) comes from the store, content from `page`.
   const meta = $derived(store.byId.get(page.id));
-  let titleEl: HTMLHeadingElement;
+  let titleEditor = $state<TitleEditor>();
+  let headEl: HTMLDivElement;
   let editor = $state<{ focusStart(): void; focusEnd(): void; start(content: JSONContent[]): void; insertDatabase(id: string): void }>();
   /** The body is empty: offer ways to start it. */
   let empty = $state(false);
@@ -38,8 +39,7 @@
     // A page with no name yet takes the starter's.
     if (!meta?.title.trim()) {
       const title = s.title(fmt.date(new Date(), { month: 'short', day: 'numeric' }));
-      titleEl.textContent = title;
-      store.update(page.id, { title, ...(meta?.icon ? {} : { icon: s.icon }) });
+      store.update(page.id, { title, titleRich: '', ...(meta?.icon ? {} : { icon: s.icon }) });
     }
     editor?.start(s.content());
   }
@@ -48,54 +48,8 @@
     ui.newDatabase = { parentId: page.id, onCreated: (id) => editor?.insertDatabase(id) };
   }
 
-  onMount(() => {
-    titleEl.textContent = page.title;
-  });
-
-  // A title changed elsewhere (someone on a shared page) shows here, unless
-  // it's being typed in this one.
-  $effect(() => {
-    const title = meta?.title;
-    if (title === undefined || !titleEl || document.activeElement === titleEl) return;
-    if ((titleEl.textContent ?? '') !== title) titleEl.textContent = title;
-  });
-
-  // Focus the title when a page is created or "Rename" is chosen.
-  $effect(() => {
-    if (ui.focusTitle !== page.id) return;
-    ui.focusTitle = null;
-    void tick().then(() => {
-      titleEl?.focus();
-      const sel = window.getSelection();
-      sel?.selectAllChildren(titleEl);
-      if (!titleEl.textContent) sel?.collapseToEnd();
-    });
-  });
-
   function focusTitleEnd() {
-    if (!titleEl) return;
-    titleEl.focus();
-    const sel = window.getSelection();
-    if (!sel) return;
-    const range = document.createRange();
-    if (titleEl.childNodes.length > 0) {
-      let lastNode: Node = titleEl.lastChild!;
-      while (lastNode.lastChild) {
-        lastNode = lastNode.lastChild;
-      }
-      if (lastNode.nodeType === Node.TEXT_NODE) {
-        range.setStart(lastNode, lastNode.textContent?.length ?? 0);
-        range.collapse(true);
-      } else {
-        range.selectNodeContents(titleEl);
-        range.collapse(false);
-      }
-    } else {
-      range.selectNodeContents(titleEl);
-      range.collapse(false);
-    }
-    sel.removeAllRanges();
-    sel.addRange(range);
+    titleEditor?.focusEnd();
   }
 
   function onWindowKeydown(e: KeyboardEvent) {
@@ -111,7 +65,7 @@
     }
 
     if (split.open && split.preview !== 'side') {
-      const myPane = titleEl?.closest('.scroller');
+      const myPane = headEl?.closest('.scroller');
       if (myPane && !myPane.classList.contains('active')) {
         return;
       }
@@ -119,45 +73,6 @@
 
     e.preventDefault();
     focusTitleEnd();
-  }
-
-  function onTitleInput() {
-    // Chromium leaves a <br> behind when everything is deleted.
-    if (titleEl.textContent === '' && titleEl.innerHTML !== '') titleEl.innerHTML = '';
-    store.update(page.id, { title: (titleEl.textContent ?? '').replace(/\s+/g, ' ') });
-  }
-
-  function onTitleKey(e: KeyboardEvent) {
-    if (e.defaultPrevented || ui.hasOverlay()) {
-      return;
-    }
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      editor?.focusStart();
-      return;
-    }
-    if (e.key === 'ArrowDown' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
-      const sel = window.getSelection();
-      if (!sel || !sel.rangeCount || !sel.isCollapsed) return;
-
-      if (!titleEl.textContent?.trim()) {
-        e.preventDefault();
-        editor?.focusStart();
-        return;
-      }
-
-      const range = sel.getRangeAt(0);
-      const caretRect = range.getBoundingClientRect();
-      const endRange = document.createRange();
-      endRange.selectNodeContents(titleEl);
-      endRange.collapse(false);
-      const endRect = endRange.getBoundingClientRect();
-
-      if (!caretRect.height || !endRect.height || caretRect.bottom >= endRect.bottom - 8) {
-        e.preventDefault();
-        editor?.focusStart();
-      }
-    }
   }
 
   function pickIcon(e: MouseEvent) {
@@ -178,7 +93,7 @@
 <svelte:window onkeydown={onWindowKeydown} />
 
 <article class="page" class:full={meta?.fullWidth}>
-  <div class="head" class:has-icon={!!meta?.icon}>
+  <div class="head" class:has-icon={!!meta?.icon} bind:this={headEl}>
     {#if meta?.icon}
       <button class="page-icon" onclick={pickIcon} data-tip={t('pages.head.changeIcon')}><PageIcon icon={meta.icon} /></button>
     {/if}
@@ -198,16 +113,13 @@
         {/if}
       </div>
     {/if}
-    <!-- svelte-ignore a11y_missing_content (filled imperatively to keep the caret stable) -->
-    <h1
-      class="title"
-      bind:this={titleEl}
-      contenteditable="plaintext-only"
-      spellcheck="false"
-      data-placeholder={t('common.untitled')}
-      oninput={onTitleInput}
-      onkeydown={onTitleKey}
-    ></h1>
+    <TitleEditor
+      bind:this={titleEditor}
+      pageId={page.id}
+      initialTitle={page.title}
+      initialTitleRich={meta?.titleRich ?? page.titleRich ?? ''}
+      onenter={() => editor?.focusStart()}
+    />
   </div>
 
   {#if meta?.tags.length}
@@ -318,30 +230,6 @@
   .tool:hover {
     background: var(--fill);
     color: var(--text-2);
-  }
-  .title {
-    margin: 0 0 10px;
-    font-family: var(--font-page);
-    font-size: var(--title-fs);
-    font-weight: var(--fw-700);
-    line-height: 1.15;
-    letter-spacing: -0.03em;
-    color: var(--text);
-    overflow-wrap: break-word;
-    text-wrap: balance;
-    outline: none;
-    cursor: text;
-  }
-  :global(:root[data-font="serif"]) .title {
-    letter-spacing: -0.015em;
-  }
-  :global(:root[data-font="mono"]) .title {
-    font-size: calc(var(--title-fs) * 0.85);
-    letter-spacing: -0.02em;
-  }
-  .title:empty::before {
-    content: attr(data-placeholder);
-    color: var(--text-4);
   }
   .tail {
     min-height: 35vh;

@@ -1,5 +1,5 @@
 import { TextSelection } from '@tiptap/pm/state';
-import { Extension, type AnyExtension } from '@tiptap/core';
+import { Extension, Node, type AnyExtension } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { CharacterCount, Placeholder } from '@tiptap/extensions';
@@ -28,6 +28,7 @@ import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Callout } from './callout';
 import { Mention, PageLink } from './page-link';
 import { SlashCommand } from './slash';
+import { mentionPluginKey } from './suggestion.svelte';
 import { MentionSuggest } from './mention';
 import { BlockHandle, type BlockHandleOptions } from './block-handle';
 import { FloatSafe } from './float-safe';
@@ -284,6 +285,7 @@ export function buildExtensions(handle: BlockHandleOptions, ydoc?: YDoc, collab?
         if (node.type.name === 'heading') return t('editor.placeholder.heading', { level: Number(node.attrs.level) });
         if (node.type.name === 'detailsSummary') return t('editor.placeholder.toggle');
         if (node.type.name === 'codeBlock') return '';
+        if (node.type.name === 'taskBlock') return t('database.templates.tasks.props.title');
         if (node.type.name === 'flashcardFront') return t('editor.placeholder.flashcardFront');
         if (node.type.name === 'flashcardBack') return t('editor.placeholder.flashcardBack');
         return t('editor.placeholder.paragraph');
@@ -309,5 +311,77 @@ export function buildExtensions(handle: BlockHandleOptions, ydoc?: YDoc, collab?
     Shortcuts,
     BlockHandle.configure(handle),
     FloatSafe,
+  ];
+}
+
+const SingleLineDoc = Node.create({
+  name: 'doc',
+  topNode: true,
+  content: 'paragraph',
+});
+
+/** Extensions for the rich inline page title editor (mirrors body formatting & mentions). */
+export function buildTitleExtensions(handlers: {
+  onEnter: () => void;
+  onArrowDown: () => boolean;
+}): AnyExtension[] {
+  const TitleKeys = Extension.create({
+    name: 'tdTitleKeys',
+    priority: 200,
+    addKeyboardShortcuts() {
+      return {
+        Enter: ({ editor }) => {
+          if (mentionPluginKey.getState(editor.state)?.active) return false;
+          handlers.onEnter();
+          return true;
+        },
+        'Shift-Enter': ({ editor }) => {
+          if (mentionPluginKey.getState(editor.state)?.active) return false;
+          handlers.onEnter();
+          return true;
+        },
+        ArrowDown: () => handlers.onArrowDown(),
+        'Mod-k': ({ editor }) => {
+          const sel = editor.state.selection;
+          if (sel.empty || !(sel instanceof TextSelection)) return false;
+          window.dispatchEvent(new CustomEvent('td:edit-link', { detail: { editor } }));
+          return true;
+        },
+      };
+    },
+  });
+
+  return [
+    SingleLineDoc,
+    StarterKit.configure({
+      document: false,
+      heading: false,
+      blockquote: false,
+      bulletList: false,
+      orderedList: false,
+      listItem: false,
+      codeBlock: false,
+      horizontalRule: false,
+      hardBreak: false,
+      dropcursor: false,
+      link: {
+        openOnClick: false,
+        autolink: true,
+        linkOnPaste: true,
+        defaultProtocol: 'https',
+        HTMLAttributes: { rel: 'noopener noreferrer nofollow', target: null },
+      },
+    }),
+    ColorHighlight,
+    TextColor,
+    CustomTypography,
+    Placeholder.configure({
+      placeholder: () => t('common.untitled'),
+    }),
+    Mention,
+    InlineMath,
+    MentionSuggest,
+    LinkOpener,
+    TitleKeys,
   ];
 }

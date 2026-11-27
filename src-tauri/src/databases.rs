@@ -1034,6 +1034,8 @@ pub enum Change {
         text: String,
         #[serde(default)]
         is_row_or_db: bool,
+        #[serde(default)]
+        title_rich: String,
         /// Stamp of each page field ("title", "icon", "parent", "position",
         /// "favorite", "fullWidth", "showBacklinks", "tags", "deleted", "content").
         clocks: Map<String, Value>,
@@ -1293,6 +1295,7 @@ fn apply_page_change(tx: &Transaction, change: Change, force_root: bool) -> Resu
         content,
         text,
         is_row_or_db,
+        title_rich,
         clocks,
         yjs_update,
     } = change
@@ -1319,8 +1322,8 @@ fn apply_page_change(tx: &Transaction, change: Change, force_root: bool) -> Resu
             let parent = valid_parent(tx, &id, parent_id.as_deref(), force_root)?;
             tx.execute(
                 "INSERT INTO pages (id, parent_id, title, icon, position, favorite, full_width,
-                                    show_backlinks, created_at, updated_at, deleted_at, tags, kind, clocks)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                                    show_backlinks, created_at, updated_at, deleted_at, tags, kind, clocks, title_rich)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
                 params![
                     id,
                     parent,
@@ -1335,7 +1338,8 @@ fn apply_page_change(tx: &Transaction, change: Change, force_root: bool) -> Resu
                     deleted_at,
                     serde_json::to_string(&tags)?,
                     page_kind,
-                    Value::Object(clocks.clone()).to_string()
+                    Value::Object(clocks.clone()).to_string(),
+                    title_rich
                 ],
             )?;
             let rid = tx.last_insert_rowid();
@@ -1371,6 +1375,9 @@ fn apply_page_change(tx: &Transaction, change: Change, force_root: bool) -> Resu
                 }
                 match key.as_str() {
                     "title" if !owned_by_db => set_title(tx, &id, &title)?,
+                    "titleRich" => {
+                        tx.execute("UPDATE pages SET title_rich = ?1 WHERE rid = ?2", params![title_rich, rid])?;
+                    }
                     "icon" if !owned_by_db => {
                         tx.execute("UPDATE pages SET icon = ?1 WHERE rid = ?2", params![icon, rid])?;
                     }
@@ -1466,7 +1473,8 @@ fn load_change(conn: &Connection, entity: &str, id: &str) -> Result<Option<Chang
                         c.content, coalesce(f.body, ''), p.clocks,
                         (p.kind = 'database' OR EXISTS (SELECT 1 FROM db_rows r WHERE r.page_id = p.id)),
                         p.updated_at,
-                        y.state
+                        y.state,
+                        p.title_rich
                  FROM pages p
                  JOIN page_content c ON c.rid = p.rid
                  LEFT JOIN pages_fts f ON f.rowid = p.rid
@@ -1501,6 +1509,7 @@ fn load_change(conn: &Connection, entity: &str, id: &str) -> Result<Option<Chang
                     clocks: parse_map(&r.get::<_, String>(13)?),
                     is_row_or_db: r.get(14)?,
                     updated_at: r.get(15)?,
+                    title_rich: r.get(17)?,
                     yjs_update,
                 })
             })

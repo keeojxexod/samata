@@ -672,6 +672,7 @@ mockIPC((cmd, payload) => {
         const r = find(a.id);
         const p = a.patch ?? {};
         if (p.title !== undefined) r.title = p.title;
+        if (p.titleRich !== undefined) (r as any).titleRich = p.titleRich;
         if (p.icon !== undefined) r.icon = p.icon;
         if (p.content !== undefined) r.content = p.content;
         if (p.text !== undefined) r.text = p.text;

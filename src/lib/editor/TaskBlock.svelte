@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount } from 'svelte';
   import type { Editor } from '@tiptap/core';
+  import type { Node as PmNode } from '@tiptap/pm/model';
+  import { Fragment } from '@tiptap/pm/model';
   import Icon from '../components/Icon.svelte';
   import Popover from '../db/Popover.svelte';
   import OptionPicker from '../db/OptionPicker.svelte';
@@ -15,15 +17,20 @@
   import { formatDateValue, option, options } from '../db/schema';
   import type { DateValue } from '../types';
   import StatusIcon from '../ui/StatusIcon.svelte';
+  import { extractTitleFromNode, inlineContentFromMeta } from './rich-title';
 
   let {
     id,
     editor,
+    contentDOM,
     getPos,
+    getNode,
   }: {
     id: string;
     editor: Editor;
+    contentDOM: HTMLElement;
     getPos: () => number;
+    getNode: () => PmNode;
   } = $props();
 
   const row = $derived(databases.rows[id]);
@@ -45,22 +52,37 @@
   const priorityValue = $derived(priorityProp && row ? (databases.get(row, priorityProp) as string | null) : null);
   const priorityOption = $derived(priorityProp ? option(priorityProp, priorityValue) : null);
 
-  let inputEl = $state<HTMLInputElement | null>(null);
+  let slotEl = $state<HTMLElement | null>(null);
+  let lastSavedTitle = $state('');
+  let lastSavedRich = $state('');
+  let hydrated = false;
 
-  // Sync title from store only when NOT actively typing in this input
-  $effect(() => {
-    const t = meta?.title;
-    if (t === undefined || !inputEl || document.activeElement === inputEl) return;
-    if (inputEl.value !== t) {
-      inputEl.value = t;
-    }
-  });
+  function applyExternalTitleToNode(title: string, titleRich: string) {
+    if (editor.isDestroyed) return;
+    const pos = getPos();
+    const node = editor.state.doc.nodeAt(pos);
+    if (!node || node.type.name !== 'taskBlock' || node.attrs.id !== id) return;
+    const inlineJson = inlineContentFromMeta(title, titleRich);
+    const schema = editor.schema;
+    const nodes = inlineJson.map((item) => schema.nodeFromJSON(item));
+    const fragment = Fragment.fromArray(nodes);
+    if (node.content.eq(fragment)) return;
+    const tr = editor.state.tr.replaceWith(pos + 1, pos + 1 + node.content.size, fragment);
+    tr.setMeta('addToHistory', false);
+    editor.view.dispatch(tr);
+  }
 
   function checkFocus() {
     if (ui.focusTaskId === id) {
       ui.focusTaskId = null;
       setTimeout(() => {
-        inputEl?.focus();
+        if (!editor.isDestroyed) {
+          const pos = getPos();
+          const node = editor.state.doc.nodeAt(pos);
+          if (node) {
+            editor.commands.focus(pos + 1 + node.content.size);
+          }
+        }
       }, 15);
     }
   }
@@ -72,108 +94,67 @@
     }
   });
 
+  // Sync external title changes (e.g. edited on task's own page or in Tasks table) into this taskBlock
+  $effect(() => {
+    const tVal = meta?.title;
+    const rVal = meta?.titleRich ?? '';
+    if (!hydrated || tVal === undefined || editor.isDestroyed) return;
+    if (contentDOM.contains(document.activeElement)) return;
+    if (tVal === lastSavedTitle && rVal === lastSavedRich) return;
+    lastSavedTitle = tVal;
+    lastSavedRich = rVal;
+    applyExternalTitleToNode(tVal, rVal);
+  });
+
+  let saveTimer: ReturnType<typeof setTimeout>;
+  function syncFromNode() {
+    if (editor.isDestroyed) return;
+    const node = getNode();
+    if (!node) return;
+    const { title, titleRich } = extractTitleFromNode(node);
+    if (title === lastSavedTitle && titleRich === lastSavedRich) return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      lastSavedTitle = title;
+      lastSavedRich = titleRich;
+      store.update(id, { title, titleRich }, { immediate: false });
+    }, 250);
+  }
+
   onMount(() => {
-    if (inputEl) {
-      inputEl.value = meta?.title ?? '';
+    if (slotEl && contentDOM.parentElement !== slotEl) {
+      slotEl.appendChild(contentDOM);
     }
     if (tasksDbId) {
       void databases.ensure([tasksDbId]);
     }
+
+    const node = getNode();
+    if (node) {
+      if (node.content.size === 0 && (meta?.title || meta?.titleRich)) {
+        // Hydrate legacy atom taskBlock that only had title in store
+        const tVal = meta?.title ?? '';
+        const rVal = meta?.titleRich ?? '';
+        lastSavedTitle = tVal;
+        lastSavedRich = rVal;
+        applyExternalTitleToNode(tVal, rVal);
+      } else {
+        const extracted = extractTitleFromNode(node);
+        lastSavedTitle = extracted.title;
+        lastSavedRich = extracted.titleRich;
+      }
+    }
+    hydrated = true;
+
+    const onUpdate = () => syncFromNode();
+    editor.on('update', onUpdate);
     checkFocus();
+
+    return () => {
+      clearTimeout(saveTimer);
+      editor.off('update', onUpdate);
+    };
   });
-
-  let saveTimer: ReturnType<typeof setTimeout>;
-  function onTitleInput() {
-    if (!inputEl) return;
-    const val = inputEl.value;
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      store.update(id, { title: val.replace(/\s+/g, ' ') }, { immediate: false });
-    }, 250);
-  }
-
-  function onBlur() {
-    clearTimeout(saveTimer);
-    if (!inputEl) return;
-    const val = inputEl.value.replace(/\s+/g, ' ');
-    if (meta?.title !== val) {
-      store.update(id, { title: val }, { immediate: true });
-    }
-  }
-
-  function exitEmptyTask() {
-    if (typeof getPos === 'function' && !editor.isDestroyed) {
-      const pos = getPos();
-      const current = editor.state.doc.nodeAt(pos);
-      if (current) {
-        editor
-          .chain()
-          .focus()
-          .deleteRange({ from: pos, to: pos + current.nodeSize })
-          .insertContentAt(pos, { type: 'paragraph' })
-          .run();
-        // If it's a new empty task with no custom properties, delete it forever instead of putting in trash
-        const hasCustomCells = row?.cells && Object.keys(row.cells).some((k) => k !== 'status' || (row.cells[k] !== 'todo' && row.cells[k] !== null));
-        if (!meta?.title && !hasCustomCells) {
-          void store.deleteForever(id);
-        } else {
-          void store.trashPage(id);
-        }
-      }
-    }
-  }
-
-  async function onKeyDown(e: KeyboardEvent) {
-    const val = inputEl ? inputEl.value : (meta?.title ?? '');
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      e.stopPropagation();
-      // If task title is empty, dismiss it like Backspace
-      if (!val.trim()) {
-        exitEmptyTask();
-        return;
-      }
-      onBlur();
-      const dbId = tasksDbId ?? (await databases.ensureTasksDatabase());
-      if (!dbId) return;
-      const newRow = await databases.addRow(dbId, { title: '', cells: { status: 'todo' } });
-      if (newRow && typeof getPos === 'function' && !editor.isDestroyed) {
-        const pos = getPos();
-        const current = editor.state.doc.nodeAt(pos);
-        const insertPos = pos + (current?.nodeSize ?? 1);
-        editor
-          .chain()
-          .insertContentAt(insertPos, {
-            type: 'taskBlock',
-            attrs: { id: newRow.id },
-          })
-          .run();
-        ui.focusTaskId = newRow.id;
-      }
-    } else if (e.key === 'Backspace' && !val) {
-      e.preventDefault();
-      e.stopPropagation();
-      exitEmptyTask();
-    } else if (e.key === 'ArrowUp') {
-      if (typeof getPos === 'function' && !editor.isDestroyed) {
-        const pos = getPos();
-        if (pos > 0) {
-          e.preventDefault();
-          editor.commands.focus(pos - 1);
-        }
-      }
-    } else if (e.key === 'ArrowDown') {
-      if (typeof getPos === 'function' && !editor.isDestroyed) {
-        const pos = getPos();
-        const current = editor.state.doc.nodeAt(pos);
-        const nextPos = pos + (current?.nodeSize ?? 1);
-        if (nextPos <= editor.state.doc.content.size) {
-          e.preventDefault();
-          editor.commands.focus(nextPos);
-        }
-      }
-    }
-  }
 
   function toggleCheck(e: MouseEvent) {
     e.stopPropagation();
@@ -223,20 +204,25 @@
   data-task-id={id}
   draggable="false"
   onmousedown={(e) => {
-    if (e.button === 1 && !(e.target as HTMLElement).closest('input, button, .popover, [role="dialog"]')) {
+    if (e.button === 1 && !(e.target as HTMLElement).closest('a, .page-mention, input, button, .popover, [role="dialog"]')) {
       e.preventDefault();
     }
   }}
   onauxclick={(e) => {
-    if (e.button === 1 && !(e.target as HTMLElement).closest('input, button, .popover, [role="dialog"]')) {
+    if (e.button === 1 && !(e.target as HTMLElement).closest('a, .page-mention, input, button, .popover, [role="dialog"]')) {
       e.preventDefault();
       e.stopPropagation();
       tabs.openPage(id, { focus: false });
     }
   }}
   onclick={(e) => {
-    if (!(e.target as HTMLElement).closest('button, input, .popover, .option-picker, [role="dialog"]')) {
-      inputEl?.focus();
+    const target = e.target as HTMLElement;
+    if (!target.closest('button, input, .popover, .option-picker, [role="dialog"], .task-content-dom')) {
+      const pos = getPos();
+      const node = getNode();
+      if (!editor.isDestroyed && node) {
+        editor.commands.focus(pos + 1 + node.content.size);
+      }
     }
   }}
 >
@@ -244,6 +230,7 @@
     type="button"
     class="task-check"
     class:checked={isDone}
+    contenteditable="false"
     onclick={toggleCheck}
     aria-label={isDone ? t('database.statusOptions.done') : t('database.statusOptions.todo')}
   >
@@ -252,20 +239,9 @@
     {/if}
   </button>
 
-  <input
-    bind:this={inputEl}
-    type="text"
-    class="task-input"
-    class:done={isDone}
-    placeholder={t('database.templates.tasks.props.title')}
-    draggable="false"
-    oninput={onTitleInput}
-    onblur={onBlur}
-    onkeydown={onKeyDown}
-    onmousedown={(e) => e.stopPropagation()}
-  />
+  <div bind:this={slotEl} class="task-content-slot" class:done={isDone}></div>
 
-  <div class="task-right">
+  <div class="task-right" contenteditable="false">
     <!-- Status Chip (shown when set to non-default, click to edit) -->
     {#if statusProp && tasksDbId && hasCustomStatus}
       <button
@@ -506,24 +482,42 @@
     background: var(--accent);
     border-color: var(--accent);
   }
-  .task-input {
+  .task-content-slot {
     flex: 1;
     min-width: 60px;
-    border: none;
-    background: transparent;
+    padding: 2px 4px;
+    cursor: text;
+  }
+  .task-content-slot :global(.task-content-dom) {
     font-family: inherit;
     font-size: var(--fs-body);
     line-height: 1.4;
     color: var(--text);
     outline: none;
-    padding: 2px 4px;
+    overflow-wrap: anywhere;
   }
-  .task-input.done {
+  .task-content-slot.done :global(.task-content-dom) {
     text-decoration: line-through;
     color: var(--text-3);
   }
-  .task-input::placeholder {
+  .task-content-slot :global(.task-content-dom.is-empty::before) {
+    content: attr(data-placeholder);
     color: var(--text-4);
+    pointer-events: none;
+    float: left;
+    height: 0;
+  }
+  .task-content-slot :global(a) {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .task-content-slot :global(code) {
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+    padding: 1px 4px;
+    border-radius: var(--r-xs);
+    background: var(--fill);
   }
   .task-right {
     display: inline-flex;

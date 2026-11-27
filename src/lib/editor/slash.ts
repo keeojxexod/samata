@@ -339,7 +339,7 @@ export const SlashCommand = Extension.create({
         shouldKeepDismissed: ({ match, dismissedRange }) => match.range.from === dismissedRange.from,
         allow: ({ state, range }) => {
           const $from = state.doc.resolve(range.from);
-          return $from.parent.type.name !== 'codeBlock' && !$from.parent.type.spec.code;
+          return $from.parent.type.name !== 'codeBlock' && $from.parent.type.name !== 'taskBlock' && !$from.parent.type.spec.code;
         },
         shouldShow: ({ editor, transaction, range }) =>
           shouldShowSuggestion(slashPluginKey, editor, transaction, range),

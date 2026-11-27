@@ -20,6 +20,8 @@ export interface PageMeta {
   tags: string[];
   /** "database" for a database (its sub-pages are its rows), else "". */
   kind: string;
+  /** Optional TipTap inline JSON for rich page titles (plain `title` always stays in sync). */
+  titleRich?: string;
   /** The Cowork room (invite code) of a page shared live, else null. */
   sharedRoom: string | null;
 }
@@ -40,6 +42,7 @@ export interface Page extends PageMeta {
 
 export interface PagePatch {
   title?: string;
+  titleRich?: string;
   icon?: string;
   content?: string;
   text?: string;

@@ -93,6 +93,9 @@ pub struct PageMeta {
     pub tags: Vec<String>,
     /// "database" for a database page (its sub-pages are its rows), else "".
     pub kind: String,
+    /// Optional TipTap inline JSON for rich page titles (plain `title` always stays in sync).
+    #[serde(default)]
+    pub title_rich: String,
     /// The Cowork room (invite code) of a page shared live, else None.
     pub shared_room: Option<String>,
 }
@@ -116,6 +119,7 @@ pub struct PageContent {
 #[serde(rename_all = "camelCase", default)]
 pub struct PagePatch {
     pub title: Option<String>,
+    pub title_rich: Option<String>,
     pub icon: Option<String>,
     pub content: Option<String>,
     /// Plain text of the page body, used for search.
@@ -137,7 +141,7 @@ pub struct SearchHit {
 }
 
 const META_COLS: &str =
-    "id, parent_id, title, icon, position, favorite, full_width, created_at, updated_at, deleted_at, tags, kind, show_backlinks";
+    "id, parent_id, title, icon, position, favorite, full_width, created_at, updated_at, deleted_at, tags, kind, show_backlinks, title_rich";
 
 fn meta_from_row(r: &rusqlite::Row) -> rusqlite::Result<PageMeta> {
     Ok(PageMeta {
@@ -154,6 +158,7 @@ fn meta_from_row(r: &rusqlite::Row) -> rusqlite::Result<PageMeta> {
         tags: crate::organize::parse_tags(&r.get::<_, String>(10)?),
         kind: r.get(11)?,
         show_backlinks: r.get::<_, i64>(12)? != 0,
+        title_rich: r.get(13)?,
         shared_room: None,
     })
 }
@@ -963,6 +968,17 @@ impl Db {
             tx.execute_batch("PRAGMA user_version = 19;")?;
             tx.commit()?;
         }
+        if version < 20 {
+            let tx = conn.transaction()?;
+            let has_col: bool = tx
+                .prepare("SELECT 1 FROM pragma_table_info('pages') WHERE name = 'title_rich'")?
+                .exists([])?;
+            if !has_col {
+                tx.execute_batch("ALTER TABLE pages ADD COLUMN title_rich TEXT NOT NULL DEFAULT '';")?;
+            }
+            tx.execute_batch("PRAGMA user_version = 20;")?;
+            tx.commit()?;
+        }
         // Safety check: ensure page_yjs table has the correct schema (id column exists)
         let page_yjs_table_exists: bool = conn
             .query_row(
@@ -1041,7 +1057,7 @@ impl Db {
                 |r| {
                     Ok(Page {
                         meta: meta_from_row(r)?,
-                        content: r.get(13)?,
+                        content: r.get(14)?,
                     })
                 },
             )
@@ -1139,6 +1155,10 @@ impl Db {
             )?;
             touched = true;
         }
+        if let Some(title_rich) = &patch.title_rich {
+            tx.execute("UPDATE pages SET title_rich = ?1 WHERE rid = ?2", params![title_rich, rid])?;
+            touched = true;
+        }
         if let Some(icon) = &patch.icon {
             tx.execute("UPDATE pages SET icon = ?1 WHERE rid = ?2", params![icon, rid])?;
             touched = true;
@@ -1196,6 +1216,9 @@ impl Db {
         }
         if patch.show_backlinks.is_some() {
             keys.push("showBacklinks");
+        }
+        if patch.title_rich.is_some() {
+            keys.push("titleRich");
         }
         if !keys.is_empty() {
             let stamp = crate::sync::tick(&tx)?;

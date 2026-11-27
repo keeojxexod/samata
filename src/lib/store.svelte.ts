@@ -32,6 +32,7 @@ export interface Nav {
 function localFields(page: PageMeta, patch: PagePatch): Partial<PageMeta> | null {
   const out: Partial<PageMeta> = {};
   if (patch.title !== undefined) out.title = patch.title;
+  if (patch.titleRich !== undefined) out.titleRich = patch.titleRich;
   if (patch.icon !== undefined) out.icon = patch.icon;
   if (patch.fullWidth !== undefined) out.fullWidth = patch.fullWidth;
   if (patch.showBacklinks !== undefined) out.showBacklinks = patch.showBacklinks;
