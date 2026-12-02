@@ -7,6 +7,8 @@ import type {
   CoursePatch,
   OccurrencePage,
   Reminder,
+  ReminderBlock,
+  InlineReminderOccurrence,
   Card,
   CardReview,
   Deck,
@@ -17,6 +19,8 @@ import type {
   FileUsage,
   Tag,
   Todo,
+  InlineTask,
+  UpdateInlineTaskResult,
   Page,
   PageMeta,
   PagePatch,
@@ -31,6 +35,7 @@ import type {
   Property,
   CellValue,
   SyncStatus,
+  UpdateInfo,
 } from './types';
 
 export const api = {
@@ -38,6 +43,8 @@ export const api = {
   getPage: (id: string) => invoke<Page>('get_page', { id }),
   createPage: (parentId: string | null, index: number | null = null, title = '', icon = '') =>
     invoke<PageMeta>('create_page', { parentId, index, title, icon }),
+  ensureDailyPage: (date: string, content?: string, text?: string) =>
+    invoke<PageMeta>('ensure_daily_page', { date, content, text }),
   updatePage: (id: string, patch: PagePatch) => invoke<number>('update_page', { id, patch }),
   movePage: (id: string, parentId: string | null, index: number) =>
     invoke<void>('move_page', { id, parentId, index }),
@@ -114,12 +121,33 @@ export const api = {
   backlinks: (id: string) => invoke<string[]>('backlinks', { id }),
   listPageLinks: () => invoke<[string, string][]>('list_page_links'),
   listTodos: () => invoke<Todo[]>('list_todos'),
+  listInlineTasks: () => invoke<InlineTask[]>('list_inline_tasks'),
+  listRemindersForDate: (date: string, missedFrom?: string | null) =>
+    invoke<ReminderBlock[]>('list_reminders_for_date', { date, missedFrom: missedFrom ?? null }),
+  listRemindersInRange: (from: string, to: string) =>
+    invoke<InlineReminderOccurrence[]>('list_reminders_in_range', { from, to }),
   setTodo: (pageId: string, index: number, key: string, checked: boolean) =>
     invoke<number>('set_todo', { pageId, index, key, checked }),
+  updateInlineTask: (
+    pageId: string,
+    index: number,
+    taskId: string | null,
+    status: string | null,
+    text: string | null,
+  ) => invoke<UpdateInlineTaskResult>('update_inline_task', { pageId, index, taskId, status, text }),
   listOccurrencePages: () => invoke<OccurrencePage[]>('list_occurrence_pages'),
   setOccurrencePage: (eventId: string, date: string, pageId: string) =>
     invoke<void>('set_occurrence_page', { eventId, date, pageId }),
-  setReminders: (list: Reminder[]) => invoke<void>('set_reminders', { list }),
+  setReminders: (
+    list: Reminder[],
+    opts?: { startup?: boolean; missedTitle?: string; missedBody?: string },
+  ) =>
+    invoke<void>('set_reminders', {
+      list,
+      startup: opts?.startup ?? false,
+      missedTitle: opts?.missedTitle ?? null,
+      missedBody: opts?.missedBody ?? null,
+    }),
   listCards: () => invoke<Card[]>('list_cards'),
   listDecks: (today: string) => invoke<Deck[]>('list_decks', { today }),
   saveReview: (pageId: string, cardId: string, review: CardReview) => invoke<void>('save_review', { pageId, cardId, review }),
@@ -170,6 +198,15 @@ export const api = {
   syncStatus: () => invoke<SyncStatus>('sync_status'),
   syncSetFolder: (folder: string | null) => invoke<SyncStatus>('sync_set_folder', { folder }),
   syncNow: (full = false) => invoke<SyncStatus>('sync_now', { full }),
+
+  setTraySettings: (closeToTray: boolean, openLabel?: string, quitLabel?: string) =>
+    invoke<void>('set_tray_settings', { closeToTray, openLabel, quitLabel }),
+  showFromTray: () => invoke<void>('show_from_tray'),
+
+  checkUpdate: () => invoke<UpdateInfo | null>('check_update'),
+  downloadUpdate: (version: string, url: string, assetName: string, size?: number | null) =>
+    invoke<string>('download_update', { version, url, assetName, size: size ?? null }),
+  installDownloadedUpdate: (path: string) => invoke<void>('install_downloaded_update', { path }),
 };
 
 export function fileUrl(name: string): string {

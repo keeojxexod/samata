@@ -176,7 +176,10 @@
       "one": "{time}, in {count} minute",
       "other": "{time}, in {count} minutes"
     },
-    "@startsIn": "text of the reminder notification before a calendar event; {time} is when it starts (3:05 PM), {count} how many minutes from now (5, 10, 15 or 30)"
+    "@startsIn": "text of the reminder notification before a calendar event; {time} is when it starts (3:05 PM), {count} how many minutes from now (5, 10, 15 or 30)",
+    "inlineFallback": "Reminder",
+    "missedTitle": "Missed reminders",
+    "missedBody": "You have missed reminders ({count}). Open Today to review."
   },
   "home": {
     "greeting": {

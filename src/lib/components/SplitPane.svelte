@@ -13,7 +13,9 @@
   import PageView from './PageView.svelte';
   import DatabaseView from '../db/DatabaseView.svelte';
   import { api } from '../api';
+  import { clock } from '../clock.svelte';
   import { databases } from '../databases.svelte';
+  import { matchesDailySearch, pageDisplayTitle } from '../dates';
   import { savePageScroll, restorePageScroll } from '../page-scroll';
   import { split } from '../split.svelte';
   import { store } from '../store.svelte';
@@ -92,7 +94,13 @@
     const out: PageMeta[] = [];
     for (const p of store.all) {
       if (p.deletedAt || store.isRow(p) || (store.view === 'page' && p.id === store.currentId)) continue;
-      if (q && !(p.title || untitled).toLowerCase().includes(q)) continue;
+      if (q) {
+        const hit =
+          p.kind === 'daily'
+            ? matchesDailySearch(p.title, q, clock.today)
+            : (p.title || untitled).toLowerCase().includes(q);
+        if (!hit) continue;
+      }
       out.push(p);
     }
     out.sort((a, b) => b.updatedAt - a.updatedAt);
@@ -114,15 +122,16 @@
         onclick={() => split.expand()}
         ondragstart={(e) => {
           const id = showing.id;
-          e.dataTransfer?.setData('text/plain', showing.title || t('common.untitled'));
-          pageDragImage(e, showing.title, showing.icon);
+          const display = pageDisplayTitle(showing, clock.today);
+          e.dataTransfer?.setData('text/plain', display || t('common.untitled'));
+          pageDragImage(e, display, showing.icon);
           dragLater(id, 'side');
         }}
         ondragend={endDrag}
         data-tip={t('shell.splitPane.dragHint')}
       >
         <span class="lead">{#if showing.icon}<PageIcon icon={showing.icon} />{:else}<Icon name={showing.kind === 'database' ? 'database' : 'page'} size={14} />{/if}</span>
-        <span class="name">{showing.title || t('common.untitled')}</span>
+        <span class="name">{pageDisplayTitle(showing, clock.today) || t('common.untitled')}</span>
       </button>
     {:else}
       <span class="title static"><Icon name="split" size={14} /><span class="name">{t('shell.splitView')}</span></span>
@@ -161,7 +170,7 @@
             <li>
               <button onclick={() => split.show(p.id)}>
                 <span class="lead">{#if p.icon}<PageIcon icon={p.icon} />{:else}<Icon name={p.kind === 'database' ? 'database' : 'page'} size={15} />{/if}</span>
-                <span class="name">{p.title || t('common.untitled')}</span>
+                <span class="name">{pageDisplayTitle(p, clock.today) || t('common.untitled')}</span>
                 <span class="when">{relativeTime(p.updatedAt)}</span>
               </button>
             </li>

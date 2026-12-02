@@ -3,6 +3,8 @@
   import PageIcon from '../components/PageIcon.svelte';
   import Icon from '../components/Icon.svelte';
   import { api } from '../api';
+  import { clock } from '../clock.svelte';
+  import { pageDisplayTitle } from '../dates';
   import { t } from '../i18n';
   import { store } from '../store.svelte';
   import { ui } from '../ui.svelte';
@@ -19,7 +21,8 @@
       if (node.type === 'text') return node.text || '';
       if (node.type === 'hardBreak') return '\n';
       if (node.type === 'mention' || node.type === 'pageLink') {
-        const name = node.attrs?.id === targetId ? targetTitle : (store.byId.get(node.attrs?.id)?.title || '...');
+        const target = store.byId.get(node.attrs?.id);
+        const name = node.attrs?.id === targetId ? targetTitle : (pageDisplayTitle(target, clock.today) || '...');
         return `[[${name}]]`;
       }
       if (Array.isArray(node.content)) {
@@ -156,7 +159,7 @@
           snippets = {};
           return;
         }
-        const targetTitle = pageMeta?.title || t('common.untitled');
+        const targetTitle = pageDisplayTitle(pageMeta, clock.today) || t('common.untitled');
         try {
           const contents = await api.pageContents(list);
           if (cancelled) return;
@@ -185,7 +188,7 @@
   function pathOf(pid: string) {
     return store
       .ancestors(pid)
-      .map((a) => a.title || t('common.untitled'))
+      .map((a) => pageDisplayTitle(a, clock.today) || t('common.untitled'))
       .join(' / ');
   }
 </script>
@@ -200,7 +203,7 @@
         <button class="group-row link" onclick={() => open(p.id)}>
           <span class="icon">{#if p.icon}<PageIcon icon={p.icon} />{:else}<Icon name="page" size={16} />{/if}</span>
           <span class="text">
-            <span class="title">{p.title || t('common.untitled')}</span>
+            <span class="title">{pageDisplayTitle(p, clock.today) || t('common.untitled')}</span>
             {#if pathOf(p.id)}<span class="path">{pathOf(p.id)}</span>{/if}
             {#if snippets[p.id]}<span class="snippet">{snippets[p.id]}</span>{/if}
           </span>

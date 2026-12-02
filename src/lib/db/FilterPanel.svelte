@@ -18,6 +18,7 @@
   let { dbId, view }: { dbId: string; view: DbView } = $props();
 
   const rules = $derived(view.config.filters ?? []);
+  const allowPageMetaFilters = $derived(!databases.isReadOnly(dbId));
   const allProps = $derived(databases.props(dbId).filter((p) => p.type !== 'button'));
 
   let search = $state<Record<string, string>>({});
@@ -80,7 +81,9 @@
       const page = store.byId.get(r.id);
       const title = page?.title || t('common.untitled');
       if (!q || title.toLowerCase().includes(q)) {
-        results.push({ key: r.id, label: title, icon: page?.icon });
+        const item = { key: r.id, label: title, icon: page?.icon };
+        if (r.id === store.currentId) results.unshift(item);
+        else results.push(item);
         if (results.length >= 80) break;
       }
     }
@@ -104,8 +107,10 @@
       <div class="rule">
         <span class="lead">{i === 0 ? t('dbEdit.filter.where') : (view.config.match ?? 'all') === 'all' ? t('dbEdit.filter.and') : t('dbEdit.filter.or')}</span>
         <select class="pop-input" value={rule.prop} onchange={(e) => setProp(rule, (e.currentTarget as HTMLSelectElement).value)} aria-label={t('dbEdit.filter.property')}>
-          <option value={PAGE_CONTENT_PROP}>{t('database.filter.pageContent')}</option>
-          <option value={BACKLINKS_TO_CURRENT_PROP}>{t('database.filter.backlinksToCurrent')}</option>
+          {#if allowPageMetaFilters}
+            <option value={PAGE_CONTENT_PROP}>{t('database.filter.pageContent')}</option>
+            <option value={BACKLINKS_TO_CURRENT_PROP}>{t('database.filter.backlinksToCurrent')}</option>
+          {/if}
           {#each allProps as q (q.id)}<option value={q.id}>{q.name || typeInfo(q.type).label}</option>{/each}
         </select>
         <button class="icon-btn small" onclick={() => save(rules.filter((r) => r.id !== rule.id))} aria-label={t('dbEdit.filter.remove')} data-tip={t('common.actions.remove')}><Icon name="x" size={13} /></button>
@@ -115,8 +120,10 @@
       <div class="rule">
         <span class="lead">{i === 0 ? t('dbEdit.filter.where') : (view.config.match ?? 'all') === 'all' ? t('dbEdit.filter.and') : t('dbEdit.filter.or')}</span>
         <select class="pop-input" value={rule.prop} onchange={(e) => setProp(rule, (e.currentTarget as HTMLSelectElement).value)} aria-label={t('dbEdit.filter.property')}>
-          <option value={PAGE_CONTENT_PROP}>{t('database.filter.pageContent')}</option>
-          <option value={BACKLINKS_TO_CURRENT_PROP}>{t('database.filter.backlinksToCurrent')}</option>
+          {#if allowPageMetaFilters}
+            <option value={PAGE_CONTENT_PROP}>{t('database.filter.pageContent')}</option>
+            <option value={BACKLINKS_TO_CURRENT_PROP}>{t('database.filter.backlinksToCurrent')}</option>
+          {/if}
           {#each allProps as q (q.id)}<option value={q.id}>{q.name || typeInfo(q.type).label}</option>{/each}
         </select>
         <select class="pop-input op" value={rule.op} onchange={(e) => patch(rule.id, { op: (e.currentTarget as HTMLSelectElement).value })} aria-label={t('dbEdit.filter.test')}>
@@ -136,8 +143,10 @@
         <span class="lead">{i === 0 ? t('dbEdit.filter.where') : (view.config.match ?? 'all') === 'all' ? t('dbEdit.filter.and') : t('dbEdit.filter.or')}</span>
         <select class="pop-input" value={rule.prop} onchange={(e) => setProp(rule, (e.currentTarget as HTMLSelectElement).value)} aria-label={t('dbEdit.filter.property')}>
           {#if !p}<option value={rule.prop} disabled>{t('dbEdit.filter.deletedProperty')}</option>{/if}
-          <option value={PAGE_CONTENT_PROP}>{t('database.filter.pageContent')}</option>
-          <option value={BACKLINKS_TO_CURRENT_PROP}>{t('database.filter.backlinksToCurrent')}</option>
+          {#if allowPageMetaFilters}
+            <option value={PAGE_CONTENT_PROP}>{t('database.filter.pageContent')}</option>
+            <option value={BACKLINKS_TO_CURRENT_PROP}>{t('database.filter.backlinksToCurrent')}</option>
+          {/if}
           {#each allProps as q (q.id)}<option value={q.id}>{q.name || typeInfo(q.type).label}</option>{/each}
         </select>
         <select class="pop-input op" value={rule.op} onchange={(e) => patch(rule.id, { op: (e.currentTarget as HTMLSelectElement).value })} aria-label={t('dbEdit.filter.test')}>

@@ -61,6 +61,7 @@ interface Stored {
   lastView: string;
   weekStart: WeekStart;
   calendarMode: CalendarMode;
+  dailyCalendarMode: CalendarMode;
   filesLayout: FilesLayout;
   assignmentScope: AssignmentScope;
   /** Study cards in a random order. */
@@ -98,6 +99,8 @@ interface Stored {
   activeTab: string | null;
   /** Your page for each live-session invite (or accepted request) until it goes live. */
   coworkPages: Record<string, string>;
+  closeToTray: boolean;
+  autoUpdate: boolean;
 }
 
 /** Monday in most of the world, Sunday where the locale says so. */
@@ -133,6 +136,7 @@ const defaults: Stored = {
   lastView: 'home',
   weekStart: localeWeekStart(),
   calendarMode: 'month',
+  dailyCalendarMode: 'month',
   filesLayout: 'grid',
   assignmentScope: 'upcoming',
   studyShuffle: false,
@@ -156,18 +160,24 @@ const defaults: Stored = {
   activeTab: null,
   coworkPages: {},
   zoom: 1,
+  closeToTray: true,
+  autoUpdate: true,
 };
+
+let firstLaunch = false;
 
 function read(): Stored {
   try {
     const raw = localStorage.getItem(KEY) ?? localStorage.getItem(LEGACY_KEY);
     if (raw) {
+      firstLaunch = false;
       const parsed = JSON.parse(raw);
       const stored = { ...defaults, ...parsed } as Stored;
       // Someone who used the app before the welcome screen existed doesn't get it now.
       if (!('welcomed' in parsed)) stored.welcomed = true;
       if (!ACCENTS.some((a) => a.key === stored.accent) && stored.accent !== 'custom') stored.accent = 'graphite';
       if (!PALETTES.some((p) => p.key === stored.palette) && stored.palette !== 'custom') stored.palette = 'default';
+      if (stored.dailyCalendarMode !== 'month' && stored.dailyCalendarMode !== 'week') stored.dailyCalendarMode = 'month';
       if (!Array.isArray(stored.recentDbs)) stored.recentDbs = [];
       if (!Array.isArray(stored.tabs)) stored.tabs = [];
       if (!stored.coworkPages || typeof stored.coworkPages !== 'object') stored.coworkPages = {};
@@ -188,6 +198,7 @@ function read(): Stored {
   } catch {
     /* corrupt or unavailable storage: fall back to defaults */
   }
+  firstLaunch = true;
   return { ...defaults };
 }
 
@@ -195,6 +206,7 @@ const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 
 class Prefs {
   #initial = read();
+  readonly isFirstLaunch = firstLaunch;
   theme = $state<Theme>(this.#initial.theme);
   palette = $state<Palette>(this.#initial.palette);
   accent = $state<Accent>(this.#initial.accent);
@@ -210,6 +222,8 @@ class Prefs {
   activeTab = $state<string | null>(this.#initial.activeTab);
   coworkPages = $state.raw<Record<string, string>>(this.#initial.coworkPages);
   zoom = $state(this.#initial.zoom);
+  closeToTray = $state(this.#initial.closeToTray);
+  autoUpdate = $state(this.#initial.autoUpdate);
   sections = $state<Record<string, boolean>>(this.#initial.sections);
   sidebarHidden = $state<Record<string, boolean>>(this.#initial.sidebarHidden);
   lastPageId = $state<string | null>(this.#initial.lastPageId);
@@ -217,6 +231,7 @@ class Prefs {
   lastView = $state(this.#initial.lastView);
   weekStart = $state<WeekStart>(this.#initial.weekStart);
   calendarMode = $state<CalendarMode>(this.#initial.calendarMode);
+  dailyCalendarMode = $state<CalendarMode>(this.#initial.dailyCalendarMode);
   filesLayout = $state<FilesLayout>(this.#initial.filesLayout);
   assignmentScope = $state<AssignmentScope>(this.#initial.assignmentScope);
   studyShuffle = $state(this.#initial.studyShuffle);
@@ -262,6 +277,7 @@ class Prefs {
       lastView: this.lastView,
       weekStart: this.weekStart,
       calendarMode: this.calendarMode,
+      dailyCalendarMode: this.dailyCalendarMode,
       filesLayout: this.filesLayout,
       assignmentScope: this.assignmentScope,
       studyShuffle: this.studyShuffle,
@@ -285,6 +301,8 @@ class Prefs {
       activeTab: this.activeTab,
       coworkPages: this.coworkPages,
       zoom: this.zoom,
+      closeToTray: this.closeToTray,
+      autoUpdate: this.autoUpdate,
     };
   }
 }

@@ -12,15 +12,17 @@ rust-version = "1.80"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-window-state = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-notification = "2"
 # Updates from GitHub releases, and restarting into them.
-tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy", "json"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 rusqlite = { version = "0.40", features = ["bundled"] }
@@ -30,10 +32,10 @@ tauri-plugin-dialog = "2"
 yrs = "0.21"
 base64 = "0.22"
 
-# Small, fast release binary: the app is mostly I/O bound, so favour size.
+# Small, fast release binary with parallel ThinLTO across CPU cores.
 [profile.release]
-codegen-units = 1
-lto = true
+codegen-units = 16
+lto = "thin"
 opt-level = "s"
 panic = "abort"
 strip = true
@@ -43,9 +45,11 @@ strip = true
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39.1"
 windows-core = "0.62.2"
+notify-rust = "4.18"
+winreg = "0.56"
 # DPAPI, to keep the sign-in encrypted on disk (secrets.rs). Already in the
 # build through other crates; this only turns on its cryptography functions.
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_Threading"] }
 
 # The sign-in's keystore elsewhere (secrets.rs): the Keychain on macOS, the
 # Secret Service on Linux, over D-Bus, with its cryptography in Rust (no OpenSSL).

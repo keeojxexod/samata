@@ -30,7 +30,7 @@
     id === ALL_PAGES_DB_ID
       ? store.allPagesMeta
       : id === TASKS_DB_ID
-        ? (store.byId.get(id) ?? store.tasksMeta)
+        ? store.tasksMeta
         : store.byId.get(id),
   );
 
@@ -48,7 +48,7 @@
 
 {#if !databases.loaded}
   <div class="gone">{t('common.loading')}</div>
-{:else if (!meta && id !== ALL_PAGES_DB_ID) || !databases.isDatabase(id)}
+{:else if (!meta && id !== ALL_PAGES_DB_ID && id !== TASKS_DB_ID) || !databases.isDatabase(id)}
   <div class="gone"><Icon name="database" size={15} /> {t('dbTable.block.deleted')}</div>
 {:else if meta?.deletedAt}
   <div class="gone">

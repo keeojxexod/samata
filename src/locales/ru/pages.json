@@ -53,6 +53,26 @@
     "renameTitle": "Переименовать #{name}",
     "deleteTitle": "Удалить #{name}",
     "deleteConfirm": "Удалить #{name}? Тег будет убран со всех страниц."
+  },
+  "daily": {
+    "activityTitle": "Страницы за этот день",
+    "activityCount": {
+      "one": "{count} страница",
+      "few": "{count} страницы",
+      "many": "{count} страниц",
+      "other": "{count} страниц"
+    },
+    "remindersTitle": "Напоминания",
+    "remindersCount": {
+      "one": "{count} напоминание",
+      "few": "{count} напоминания",
+      "many": "{count} напоминаний",
+      "other": "{count} напоминаний"
+    },
+    "reminderFallback": "Напоминание",
+    "created": "Создана",
+    "edited": "Изменена",
+    "emptyHint": "План на день, быстрые мысли и заметки…"
   }
 }
 

@@ -5,9 +5,10 @@ import { prefs } from './prefs.svelte';
 import { ui } from './ui.svelte';
 
 /** An item's id, as prefs.sidebarHidden keeps it. */
-export type SidebarItem = 'home' | 'calendar' | 'tasks' | 'files' | 'entries' | 'favorites' | 'databases' | 'tags';
+export type SidebarItem = 'dailyCalendar' | 'home' | 'calendar' | 'tasks' | 'files' | 'entries' | 'favorites' | 'databases' | 'tags';
 
 export const SIDEBAR_ITEMS: { key: SidebarItem; label: string }[] = [
+  { key: 'dailyCalendar', label: t('shell.sidebar.dailyCalendar.title') },
   { key: 'home', label: t('common.views.home') },
   { key: 'calendar', label: t('common.views.calendar') },
   { key: 'tasks', label: t('common.views.tasks') },
@@ -20,6 +21,7 @@ export const SIDEBAR_ITEMS: { key: SidebarItem; label: string }[] = [
 
 /** What the toast says once an item is hidden: a sentence for each, since another language may word it around the name. */
 const HIDDEN = {
+  dailyCalendar: 'shell.sidebar.hidden.dailyCalendar',
   home: 'shell.sidebar.hidden.home',
   calendar: 'shell.sidebar.hidden.calendar',
   tasks: 'shell.sidebar.hidden.tasks',

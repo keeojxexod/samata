@@ -6,6 +6,8 @@
   import PageIcon from '../components/PageIcon.svelte';
   import { onMount, untrack } from 'svelte';
   import Icon from '../components/Icon.svelte';
+  import { clock } from '../clock.svelte';
+  import { pageDisplayTitle } from '../dates';
   import { databases } from '../databases.svelte';
   import { store } from '../store.svelte';
   import { t } from '../i18n';
@@ -79,7 +81,7 @@
         {@const p = store.byId.get(r.id)}
         <button class="pop-item" class:active={i === active} onmousemove={() => (active = i)} onclick={() => toggle(r)}>
           {#if p?.icon}<span class="emoji"><PageIcon icon={p.icon} /></span>{:else}<Icon name="page" size={14} />{/if}
-          <span class="grow">{p?.title || t('common.untitled')}</span>
+          <span class="grow">{pageDisplayTitle(p, clock.today) || t('common.untitled')}</span>
           {#if linked.includes(r.id)}<Icon name="check" size={14} stroke={2.4} />{/if}
         </button>
       {/each}

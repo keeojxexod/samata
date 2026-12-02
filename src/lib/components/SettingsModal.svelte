@@ -35,6 +35,7 @@
 
   type SectionId =
     | 'you'
+    | 'app'
     | 'appearance'
     | 'sidebar'
     | 'writing'
@@ -47,6 +48,7 @@
 
   const sections: { id: SectionId; icon: string; label: string }[] = [
     { id: 'you', icon: 'user', label: t('settings.you.title') },
+    { id: 'app', icon: 'sliders', label: t('settings.app.title') },
     { id: 'appearance', icon: 'palette', label: t('settings.appearance.title') },
     { id: 'sidebar', icon: 'sidebar-left', label: t('settings.sidebar.title') },
     { id: 'writing', icon: 'pencil', label: t('settings.writing.title') },
@@ -274,6 +276,65 @@
             onchange={(e) => (prefs.name = e.currentTarget.value.trim())}
             onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
           />
+        </div>
+      </div>
+
+      <h3 class="group-title with-icon" id="settings-app"><Icon name="sliders" size={15} /> {t('settings.app.title')}</h3>
+      <div class="group">
+        <div class="group-row">
+          <div class="row-label">
+            {t('settings.app.closeToTray')}
+            <small>{t('settings.app.closeToTrayHint')}</small>
+          </div>
+          <Switch
+            on={prefs.closeToTray}
+            label={t('settings.app.closeToTray')}
+            onchange={() => (prefs.closeToTray = !prefs.closeToTray)}
+          />
+        </div>
+        <div class="group-row">
+          <div class="row-label">
+            {t('settings.app.autoUpdate')}
+            <small>{t('settings.app.autoUpdateHint')}</small>
+          </div>
+          <Switch
+            on={prefs.autoUpdate}
+            label={t('settings.app.autoUpdate')}
+            onchange={() => (prefs.autoUpdate = !prefs.autoUpdate)}
+          />
+        </div>
+        <div class="group-row">
+          <div class="row-label">
+            {t('settings.app.updates')}
+            <small>
+              {#if updates.progress !== null}
+                {updates.progress
+                  ? t('settings.about.updatingPercent', { percent: fmt.number(Math.round(updates.progress * 100) / 100, { style: 'percent' }) })
+                  : t('settings.about.updating')}
+              {:else if updates.available}
+                {t('settings.app.readyLabel', { version: updates.available.version })}
+              {:else}
+                {t('settings.app.versionLabel', { version: info?.version ?? '3.0.0' })}
+              {/if}
+            </small>
+          </div>
+          {#if updates.available}
+            <button
+              class="btn small raised"
+              disabled={updates.progress !== null}
+              onclick={() => void updates.install()}
+            >
+              {updates.readyPath ? t('app.updates.installRestart') : t('settings.about.install', { version: updates.available.version })}
+            </button>
+          {:else}
+            <button
+              class="btn small raised"
+              disabled={updates.checking || updates.progress !== null}
+              onclick={() => void updates.check(false)}
+            >
+              {updates.checking ? t('settings.about.checking') : t('settings.about.check')}
+            </button>
+          {/if}
         </div>
       </div>
 

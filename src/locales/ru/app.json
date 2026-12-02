@@ -27,7 +27,17 @@
     "browserOnly": "Проверка обновлений выполняется в установленном приложении.",
     "ready": "Samata {version} готов к установке",
     "install": "Обновить",
+    "installRestart": "Установить и перезапустить",
+    "downloading": "Загрузка Samata {version}…",
     "upToDate": "У вас установлена актуальная версия Samata."
+  },
+  "tray": {
+    "open": "Открыть Samata",
+    "quit": "Выход"
+  },
+  "loading": {
+    "starting": "Загрузка рабочего пространства…",
+    "waking": "Пробуждение…"
   },
   "dataFolder": {
     "moving": "Перемещение заметок…",

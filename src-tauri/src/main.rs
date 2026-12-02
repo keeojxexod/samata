@@ -14,6 +14,8 @@ mod pdf;
 mod planner;
 mod reminders;
 mod sync;
+mod tray;
+mod updates;
 #[cfg(test)]
 mod stress;
 
@@ -39,11 +41,7 @@ fn main() {
     // workspace, so it may run alongside.
     if custom_data_dir().is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
+            tray::show_main_window(app);
         }));
     }
 
@@ -63,11 +61,7 @@ fn main() {
                     if event.state() != ShortcutState::Pressed {
                         return;
                     }
-                    if let Some(window) = app.get_webview_window("main") {
-                        let _ = window.unminimize();
-                        let _ = window.show();
-                        let _ = window.set_focus();
-                    }
+                    tray::show_main_window(app);
                     let _ = app.emit("td-quick-capture", ());
                 })
                 .build(),
@@ -95,6 +89,7 @@ fn main() {
             if let Ok(status) = app.state::<db::Db>().sync_status() {
                 sync::update_folder_watcher(app.handle(), status.folder.as_deref());
             }
+            tray::init(app.handle())?;
 
             let handle = app.handle().clone();
             std::thread::spawn(move || {
@@ -103,13 +98,17 @@ fn main() {
             });
             Ok(())
         })
-        .on_window_event(memory::on_window_event)
+        .on_window_event(|window, event| {
+            tray::on_window_event(window, event);
+            memory::on_window_event(window, event);
+        })
         .invoke_handler(tauri::generate_handler![
             commands::list_pages,
             commands::get_page,
             commands::get_page_yjs,
             commands::save_page_yjs,
             commands::create_page,
+            commands::ensure_daily_page,
             commands::update_page,
             commands::move_page,
             commands::duplicate_page,
@@ -143,7 +142,11 @@ fn main() {
             commands::backlinks,
             commands::list_page_links,
             commands::list_todos,
+            commands::list_inline_tasks,
+            commands::list_reminders_for_date,
+            commands::list_reminders_in_range,
             commands::set_todo,
+            commands::update_inline_task,
             commands::set_capture_shortcut,
             commands::list_occurrence_pages,
             commands::set_occurrence_page,
@@ -182,6 +185,11 @@ fn main() {
             commands::sync_status,
             commands::sync_set_folder,
             commands::sync_now,
+            commands::set_tray_settings,
+            commands::show_from_tray,
+            commands::check_update,
+            commands::download_update,
+            commands::install_downloaded_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Samata");

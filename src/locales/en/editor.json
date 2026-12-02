@@ -204,9 +204,24 @@
     },
     "date": {
       "title": "Today’s Date",
-      "@title": "an entry in the / menu that types today's date into the page (its description is the date itself)",
+      "@title": "an entry in the / menu that ensures today's daily note and inserts a link to it",
+      "description": "Create today's daily note and insert a link",
       "keywords": "today now time day",
       "@keywords": "words that also find “Today’s Date” in the / menu, separated by spaces (never shown)"
+    },
+    "insertDate": {
+      "title": "Insert Date",
+      "@title": "an entry in the / menu that opens a calendar picker, creates a daily note if needed, and inserts a link to it",
+      "description": "Pick a date and insert a link to its daily note",
+      "keywords": "date calendar daily schedule pick link",
+      "@keywords": "words that also find “Insert Date” in the / menu, separated by spaces (never shown)"
+    },
+    "reminder": {
+      "title": "Add Reminder",
+      "@title": "an entry in the / menu that opens a date and time picker and inserts an inline reminder chip",
+      "description": "Insert a reminder with date and time",
+      "keywords": "reminder remind alarm notify time date schedule",
+      "@keywords": "words that also find “Add Reminder” in the / menu, separated by spaces (never shown)"
     }
   },
   "blockMenu": {

@@ -5,15 +5,14 @@ import Suggestion, { type SuggestionMatch } from '@tiptap/suggestion';
 import { api } from '../api';
 import { clock } from '../clock.svelte';
 import { databases } from '../databases.svelte';
-import { formatDate } from '../dates';
+import { formatDate, matchesDailySearch, pageDisplayTitle } from '../dates';
 import { t, type MessageKey } from '../i18n';
 import { KINDS, fileKind, library } from '../library.svelte';
 import { planner } from '../planner.svelte';
 import { store } from '../store.svelte';
-import type { PageMeta, SearchHit } from '../types';
+import { ALL_PAGES_DB_ID, TASKS_DB_ID, type PageMeta, type SearchHit } from '../types';
 import type { MentionKind } from './page-link';
 import { rankGroups, suggestionRenderer, mentionPluginKey, shouldShowSuggestion, type MenuEntry } from './suggestion.svelte';
-import { inlineContentFromMeta } from './rich-title';
 
 /** The "@" and "#" menu's sections and what each is called. */
 const GROUP_LABELS = {
@@ -24,28 +23,6 @@ const GROUP_LABELS = {
 } satisfies Record<string, MessageKey>;
 
 function insertMention(editor: Editor, range: Range | null, id: string, kind: MentionKind) {
-  const isTask = kind === 'page' && !!databases.tasksDbId && store.byId.get(id)?.parentId === databases.tasksDbId;
-  if (isTask && range) {
-    const $from = editor.state.doc.resolve(range.from);
-    const isSolo = $from.parent.type.name === 'paragraph' && $from.parent.content.size === (range.to - range.from);
-    if (isSolo) {
-      const p = store.byId.get(id);
-      const inlineContent = inlineContentFromMeta(p?.title ?? '', p?.titleRich);
-      const paraFrom = $from.before();
-      const paraTo = $from.after();
-      editor
-        .chain()
-        .focus()
-        .deleteRange({ from: paraFrom, to: paraTo })
-        .insertContentAt(paraFrom, {
-          type: 'taskBlock',
-          attrs: { id },
-          ...(inlineContent.length ? { content: inlineContent } : {}),
-        })
-        .run();
-      return;
-    }
-  }
   const content = [{ type: 'mention', attrs: { id, kind } }, { type: 'text', text: ' ' }];
   const chain = editor.chain().focus();
   if (range) chain.insertContentAt(range, content).run();
@@ -132,13 +109,14 @@ export const MentionSuggest = Extension.create({
               .sort((a, b) => b.updatedAt - a.updatedAt)
               .slice(0, 5)
               .map((p) => {
-                const path = store.ancestors(p.id).map((a) => a.title || t('common.untitled'));
+                const path = store.ancestors(p.id).map((a) => pageDisplayTitle(a, clock.today) || t('common.untitled'));
+                const sysIcon = p.id === TASKS_DB_ID ? 'check-square' : p.id === ALL_PAGES_DB_ID ? 'table' : undefined;
                 return {
                   id: p.id,
-                  title: p.title || t('common.untitled'),
+                  title: pageDisplayTitle(p, clock.today) || t('common.untitled'),
                   description: path.length ? path.join(' / ') : undefined,
-                  emoji: p.icon || undefined,
-                  icon: p.icon ? undefined : (p.kind === 'database' ? 'database' : (p.parentId === databases.tasksDbId ? 'check-square' : 'page')),
+                  emoji: sysIcon ? undefined : p.icon || undefined,
+                  icon: sysIcon ?? (p.icon ? undefined : (p.kind === 'database' ? 'database' : 'page')),
                   group: 'pages',
                   groupLabel: t(GROUP_LABELS.pages),
                   run: (editor, range) => insertMention(editor, range, p.id, 'page'),
@@ -203,7 +181,8 @@ export const MentionSuggest = Extension.create({
             if (p.deletedAt || p.id === store.currentId) continue;
             const titleLower = (p.title || '').toLowerCase();
             const tagMatch = p.tags?.some((t) => t.toLowerCase().includes(qLower) || (qStripped && t.toLowerCase().includes(qStripped)));
-            const titleMatch = titleLower.includes(qLower) || (qStripped && titleLower.includes(qStripped));
+            const dailyMatch = p.kind === 'daily' && matchesDailySearch(p.title, qStripped || qLower, clock.today);
+            const titleMatch = dailyMatch || titleLower.includes(qLower) || (qStripped && titleLower.includes(qStripped));
             const isHit = hitMap.has(p.id);
             const isRowMatch = rowMatchMap.has(p.id);
 
@@ -237,7 +216,7 @@ export const MentionSuggest = Extension.create({
             const hit = hitMap.get(p.id);
             const rowMatch = rowMatchMap.get(p.id);
             const cleanSnippet = hit?.snippet ? hit.snippet.replace(/[\u0001\u0002]/g, '').trim() : '';
-            const path = store.ancestors(p.id).map((a) => a.title || t('common.untitled')).join(' / ');
+            const path = store.ancestors(p.id).map((a) => pageDisplayTitle(a, clock.today) || t('common.untitled')).join(' / ');
             const tagText = p.tags?.length ? p.tags.map((t) => `#${t} ${t}`).join(' ') : '';
             const rowText = rowMatch?.text ?? '';
 
@@ -251,14 +230,16 @@ export const MentionSuggest = Extension.create({
             }
 
             const matchBonus = hit || rowMatch ? q : '';
-            const keywords = `${path} ${cleanSnippet} ${rowText} ${tagText} ${matchBonus}`.trim();
+            const rawDateKey = p.kind === 'daily' ? p.title : '';
+            const keywords = `${path} ${cleanSnippet} ${rowText} ${tagText} ${rawDateKey} ${matchBonus}`.trim();
 
+            const sysIcon = p.id === TASKS_DB_ID ? 'check-square' : p.id === ALL_PAGES_DB_ID ? 'table' : undefined;
             return {
               id: p.id,
-              title: p.title || t('common.untitled'),
+              title: pageDisplayTitle(p, clock.today) || t('common.untitled'),
               description,
-              emoji: p.icon || undefined,
-              icon: p.icon ? undefined : (p.kind === 'database' ? 'database' : (p.parentId === databases.tasksDbId ? 'check-square' : 'page')),
+              emoji: sysIcon ? undefined : p.icon || undefined,
+              icon: sysIcon ?? (p.icon ? undefined : (p.kind === 'database' ? 'database' : 'page')),
               group: 'pages',
               groupLabel: t(GROUP_LABELS.pages),
               keywords,

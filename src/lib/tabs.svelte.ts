@@ -7,6 +7,8 @@
  */
 
 import { t, type MessageKey, type PluralKey } from './i18n';
+import { clock } from './clock.svelte';
+import { formatDailyTitle, pageDisplayTitle } from './dates';
 import { prefs } from './prefs.svelte';
 import { planner } from './planner.svelte';
 import { store, VIEWS, type AppView, type Entry, type Nav, type View } from './store.svelte';
@@ -32,7 +34,7 @@ const VIEW_LABELS: Record<AppView, { title: Exclude<MessageKey, PluralKey>; icon
   entries: { title: 'common.views.entries', icon: 'table' },
 };
 
-const KNOWN_VIEWS = new Set<string>(['page', 'tag', ...VIEWS]);
+const KNOWN_VIEWS = new Set<string>(['page', 'tag', 'daily', ...VIEWS]);
 
 const fresh = (place: Entry, live: string | null = null): Tab => ({ id: crypto.randomUUID(), place, nav: { history: [place], index: 0 }, live });
 
@@ -58,7 +60,15 @@ class Tabs {
       if (place.id === ALL_PAGES_DB_ID) return { title: t('common.views.entries'), icon: 'table', pageIcon: '' };
       const p = place.id ? store.byId.get(place.id) : undefined;
       const db = p?.kind === 'database';
-      return { title: p?.title || (db ? t('common.untitledDatabase') : t('common.untitled')), icon: db ? 'database' : 'page', pageIcon: p?.icon ?? '' };
+      return { title: pageDisplayTitle(p, clock.today) || (db ? t('common.untitledDatabase') : t('common.untitled')), icon: db ? 'database' : 'page', pageIcon: p?.icon ?? '' };
+    }
+    if (place.view === 'daily') {
+      const date = place.id ?? '';
+      const existing = date ? store.dailyByDate.get(date) : undefined;
+      if (existing) {
+        return { title: pageDisplayTitle(existing, clock.today), icon: 'calendar', pageIcon: existing.icon };
+      }
+      return { title: date ? formatDailyTitle(date, clock.today) : '', icon: 'calendar', pageIcon: date ? `daily:${date.slice(8, 10)}` : '' };
     }
     if (place.view === 'tag') return { title: `#${place.id ?? ''}`, icon: 'tag', pageIcon: '' };
     const view = VIEW_LABELS[place.view];
@@ -111,6 +121,13 @@ class Tabs {
     if (id === ALL_PAGES_DB_ID) return this.open({ view: 'entries', id: null }, opts);
     if (id === TASKS_DB_ID) return this.open({ view: 'tasks', id: null }, opts);
     return this.open({ view: 'page', id }, opts);
+  }
+
+  /** Opens a daily note (persisted or draft) in a new tab. */
+  openDaily(date: string, opts?: { focus?: boolean; live?: string | null }): Tab {
+    const existing = store.dailyByDate.get(date);
+    if (existing) return this.open({ view: 'page', id: existing.id }, opts);
+    return this.open({ view: 'daily', id: date }, opts);
   }
 
   /** A new tab on Home. */

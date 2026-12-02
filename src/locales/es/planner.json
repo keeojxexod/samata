@@ -108,7 +108,10 @@
     "startsIn": {
       "one": "{time}, en {count} minuto",
       "other": "{time}, en {count} minutos"
-    }
+    },
+    "inlineFallback": "Recordatorio",
+    "missedTitle": "Recordatorios perdidos",
+    "missedBody": "Tienes recordatorios perdidos ({count}). Abre Hoy para revisarlos."
   },
   "home": {
     "greeting": {

@@ -13,17 +13,18 @@
   import { fmt } from '../i18n/format';
   import { newOption, options } from './schema';
   import { pinFirst, type Group } from './query';
-  import type { CellValue, DbRow, DbView } from '../types';
+  import { TASKS_DB_ID, type CellValue, type DbRow, type DbView } from '../types';
 
   let { dbId, view, groups, onsettings }: { dbId: string; view: DbView; groups: Group[] | null; onsettings: () => void } = $props();
 
   const c = $derived(view.config);
+  const readOnly = $derived(databases.isReadOnly(dbId));
   const prop = $derived(databases.prop(dbId, c.group));
   const hidden = $derived(new Set(c.collapsed ?? []));
   const columns = $derived((groups ?? []).filter((g) => !hidden.has(g.key) && (g.key !== '' || g.rows.length) && !(c.hideEmptyGroups && !g.rows.length)));
   const hiddenGroups = $derived((groups ?? []).filter((g) => hidden.has(g.key)));
-  const manual = $derived(!(c.sorts ?? []).length);
-  const movable = $derived(!!prop && ['select', 'status', 'multiSelect', 'course', 'checkbox', 'text'].includes(prop.type));
+  const manual = $derived(!readOnly && !(c.sorts ?? []).length);
+  const movable = $derived((!readOnly || (dbId === TASKS_DB_ID && prop?.id === 'status')) && !!prop && ['select', 'status', 'multiSelect', 'course', 'checkbox', 'text'].includes(prop.type));
   const width = $derived(c.cardSize === 'small' ? 220 : c.cardSize === 'large' ? 320 : 264);
 
   let editing = $state<string | null>(null);
@@ -95,7 +96,7 @@
     drag = null;
     over = null;
     if (!d || !o || !prop) return;
-    const row = databases.rows[d.id];
+    const row = databases.findRow(dbId, d.id);
     if (!row) return;
     if (o.group !== d.from && movable) {
       const change: CellSet = { row, prop, value: valueFor(row, d.from, o.group) };
@@ -133,7 +134,7 @@
 
   function columnMenu(e: MouseEvent, g: Group) {
     ui.openMenuAt(e.currentTarget as Element, [
-      { label: t('dbViews.board.newCardHere'), icon: 'plus', action: () => void add(g) },
+      ...(!readOnly ? [{ label: t('dbViews.board.newCardHere'), icon: 'plus', action: () => void add(g) }] : []),
       { label: t('dbViews.board.hideColumn'), icon: 'eye-off', action: () => hide(g.key) },
     ]);
   }
@@ -158,7 +159,9 @@
           <span class="count">{badge(g.rows.length)}</span>
           <span class="spacer"></span>
           <button class="icon-btn small" onclick={(e) => columnMenu(e, g)} aria-label={t('dbViews.board.columnOptions')}><Icon name="more" size={14} /></button>
-          <button class="icon-btn small" onclick={() => add(g)} aria-label={t('dbViews.board.newCardIn', { column: g.label })} data-tip={t('dbViews.board.newCard')}><Icon name="plus" size={14} /></button>
+          {#if !readOnly}
+            <button class="icon-btn small" onclick={() => add(g)} aria-label={t('dbViews.board.newCardIn', { column: g.label })} data-tip={t('dbViews.board.newCard')}><Icon name="plus" size={14} /></button>
+          {/if}
         </div>
         <div class="cards">
           {#each cardsOf(g) as row (row.id)}
@@ -166,7 +169,7 @@
               class="slot"
               class:before={over?.group === g.key && over.before === row.id}
               class:dragging={drag?.id === row.id}
-              draggable={editing !== row.id}
+              draggable={(!readOnly || movable) && editing !== row.id}
               role="listitem"
               ondragstart={(e) => {
                 drag = { id: row.id, from: g.key };
@@ -187,13 +190,15 @@
             </button>
           {/if}
           {#if over?.group === g.key && over.before === null && drag}<div class="drop-end"></div>{/if}
-          <button class="add" onclick={() => add(g)}><Icon name="plus" size={14} /> {t('common.actions.new')}</button>
+          {#if !readOnly}
+            <button class="add" onclick={() => add(g)}><Icon name="plus" size={14} /> {t('common.actions.new')}</button>
+          {/if}
         </div>
       </div>
     {/each}
 
     <div class="side">
-      {#if ['select', 'status', 'multiSelect'].includes(prop.type)}
+      {#if !readOnly && ['select', 'status', 'multiSelect'].includes(prop.type)}
         <button class="add-col" onclick={addGroup}><Icon name="plus" size={14} /> {t('dbViews.board.addColumn')}</button>
       {/if}
       {#if hiddenGroups.length}

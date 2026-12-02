@@ -133,7 +133,12 @@ fn set_low_memory<R: Runtime>(webview: &tauri::WebviewWindow<R>, low: bool) {
             // Suspending requires the WebView to be hidden first.
             let _ = controller.SetIsVisible(false);
             if let Some(core3) = core3 {
-                let _ = core3.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(()))));
+                let _ = core3.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(|_, _| {
+                    trim_process_working_set();
+                    Ok(())
+                })));
+            } else {
+                trim_process_working_set();
             }
         } else {
             if let Some(core3) = core3 {
@@ -146,3 +151,34 @@ fn set_low_memory<R: Runtime>(webview: &tauri::WebviewWindow<R>, low: bool) {
 
 #[cfg(not(windows))]
 fn set_low_memory<R: Runtime>(_webview: &tauri::WebviewWindow<R>, _low: bool) {}
+
+/// Suspends WebView2 rendering/JS and trims process working-set RAM while hidden in tray.
+pub fn suspend_to_tray<R: Runtime>(webview: &tauri::WebviewWindow<R>) {
+    set_low_memory(webview, true);
+    trim_process_working_set();
+}
+
+/// Immediately resumes WebView2 and restores normal memory target before showing the window.
+pub fn restore_from_tray<R: Runtime>(webview: &tauri::WebviewWindow<R>) {
+    set_low_memory(webview, false);
+}
+
+#[cfg(windows)]
+pub fn trim_process_working_set() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcess() -> *mut core::ffi::c_void;
+        fn SetProcessWorkingSetSize(
+            h_process: *mut core::ffi::c_void,
+            dw_minimum_working_set_size: usize,
+            dw_maximum_working_set_size: usize,
+        ) -> i32;
+    }
+    unsafe {
+        let proc_handle = GetCurrentProcess();
+        let _ = SetProcessWorkingSetSize(proc_handle, usize::MAX, usize::MAX);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn trim_process_working_set() {}

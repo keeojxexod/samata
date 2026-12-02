@@ -1,6 +1,7 @@
 <script lang="ts">
   /** A row as a card (boards and galleries): picture, title, properties. */
   import PageIcon from '../components/PageIcon.svelte';
+  import StatusIcon from '../ui/StatusIcon.svelte';
   import { untrack } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import Value from './Value.svelte';
@@ -32,6 +33,8 @@
   } = $props();
 
   const page = $derived(store.byId.get(row.id));
+  const readOnly = $derived(databases.isReadOnly(dbId));
+  const targetId = $derived(databases.targetPageId(row.id));
   const AUTO_SKIP = new Set(['title', 'created', 'edited', 'id', 'text']);
 
   /** What shows under the title: chosen properties, or the first few filled in. */
@@ -79,9 +82,9 @@
   function openRow() {
     if (editTitle) return;
     if (view.config.openInSidePanel) {
-      split.show(row.id);
+      split.show(targetId);
     } else {
-      store.open(row.id);
+      store.open(targetId);
     }
   }
 
@@ -90,18 +93,20 @@
     ui.openMenu({
       x: e.clientX,
       y: e.clientY,
-      items: [
-        { label: t('common.actions.open'), icon: 'expand', action: openRow },
-        { label: t('common.actions.duplicate'), icon: 'copy', action: () => void databases.duplicateRows([row.id]) },
-        { separator: true },
-        { label: t('common.actions.delete'), icon: 'trash', danger: true, action: () => void databases.deleteRows([row.id]) },
-      ],
+      items: readOnly
+        ? [{ label: t('common.actions.open'), icon: 'expand', action: openRow }]
+        : [
+            { label: t('common.actions.open'), icon: 'expand', action: openRow },
+            { label: t('common.actions.duplicate'), icon: 'copy', action: () => void databases.duplicateRows([row.id]) },
+            { separator: true },
+            { label: t('common.actions.delete'), icon: 'trash', danger: true, action: () => void databases.deleteRows([row.id]) },
+          ],
     });
   }
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
-<div class="card" role="button" tabindex="0" onclick={openRow} onfocus={() => { if (view.config.openInSidePanel && !editTitle) split.show(row.id); }} onkeydown={(e) => e.key === 'Enter' && openRow()} oncontextmenu={menu}>
+<div class="card" role="button" tabindex="0" onclick={openRow} onfocus={() => { if (view.config.openInSidePanel && !editTitle) split.show(targetId); }} onkeydown={(e) => e.key === 'Enter' && openRow()} oncontextmenu={menu}>
   {#if picture}
     <div class="cover"><img src={picture} alt="" loading="lazy" draggable="false" /></div>
   {/if}
@@ -122,12 +127,19 @@
       />
     {:else}
       <div class="title">
-        {#if page?.icon}
-          <span class="emoji"><PageIcon icon={page.icon} /></span>
+        {#if readOnly}
+          {@const sp = databases.prop(dbId, 'status')}
+          {@const so = sp ? (sp.config.options ?? []).find((o) => o.id === row.cells.status) : null}
+          <span class="glyph"><StatusIcon id={so?.id ?? 'todo'} group={so?.group ?? 'todo'} color={so?.color} size={14} /></span>
+          <span class:untitled={!row.cells.title}>{row.cells.title || t('common.untitled')}</span>
         {:else}
-          <span class="glyph"><Icon name={page?.kind === 'database' ? 'database' : 'page'} size={14} /></span>
+          {#if page?.icon}
+            <span class="emoji"><PageIcon icon={page.icon} /></span>
+          {:else}
+            <span class="glyph"><Icon name={page?.kind === 'database' ? 'database' : 'page'} size={14} /></span>
+          {/if}
+          <span class:untitled={!page?.title}>{page?.title || t('common.untitled')}</span>
         {/if}
-        <span class:untitled={!page?.title}>{page?.title || t('common.untitled')}</span>
       </div>
     {/if}
     {#each shown as p (p.id)}

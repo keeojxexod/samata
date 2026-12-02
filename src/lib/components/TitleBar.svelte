@@ -6,6 +6,8 @@
   import WindowControls from './WindowControls.svelte';
   import { isMac } from '../platform';
   import { drag, dragLater, endDrag, pageDragImage } from './TreeItem.svelte';
+  import { clock } from '../clock.svelte';
+  import { formatDailyTitle, pageDisplayTitle } from '../dates';
   import { prefs } from '../prefs.svelte';
   import { store } from '../store.svelte';
   import { ui } from '../ui.svelte';
@@ -36,8 +38,12 @@
   };
   const viewCrumb = $derived(
     store.view === 'tag'
-      ? { label: `#${store.tag ?? ''}`, icon: 'tag' }
-      : VIEW_CRUMBS[store.view],
+      ? { label: `#${store.tag ?? ''}`, icon: 'tag', pageIcon: '' }
+      : store.view === 'daily' && store.dailyDate
+        ? { label: formatDailyTitle(store.dailyDate, clock.today), icon: 'calendar', pageIcon: `daily:${store.dailyDate.slice(8, 10)}` }
+        : VIEW_CRUMBS[store.view]
+          ? { ...VIEW_CRUMBS[store.view], pageIcon: '' }
+          : null,
   );
   const crumbs = $derived.by(() => {
     if (!page) return [];
@@ -92,7 +98,9 @@
   <nav class="crumbs" data-tauri-drag-region aria-label={t('shell.titleBar.breadcrumb')}>
     {#if viewCrumb}
       <span class="crumb current view-crumb" data-tauri-drag-region>
-        <span class="view-icon"><Icon name={viewCrumb.icon} size={15} /></span>
+        <span class="view-icon">
+          {#if viewCrumb.pageIcon}<PageIcon icon={viewCrumb.pageIcon} />{:else}<Icon name={viewCrumb.icon} size={15} />{/if}
+        </span>
         <span class="crumb-title" data-tauri-drag-region>{viewCrumb.label}</span>
       </span>
     {/if}
@@ -108,14 +116,15 @@
           draggable={i === crumbs.length - 1}
           ondragstart={(e) => {
             const id = c.id;
-            e.dataTransfer?.setData('text/plain', c.title || t('common.untitled'));
-            pageDragImage(e, c.title, c.icon);
+            const title = pageDisplayTitle(c, clock.today);
+            e.dataTransfer?.setData('text/plain', title || t('common.untitled'));
+            pageDragImage(e, title, c.icon);
             dragLater(id, 'main');
           }}
           ondragend={endDrag}
         >
           {#if c.icon}<span class="emoji"><PageIcon icon={c.icon} /></span>{:else if c.kind === 'database'}<Icon name="database" size={13} />{/if}
-          <span class="crumb-title">{c.title || (c.kind === 'database' ? t('common.untitledDatabase') : t('common.untitled'))}</span>
+          <span class="crumb-title">{pageDisplayTitle(c, clock.today) || (c.kind === 'database' ? t('common.untitledDatabase') : t('common.untitled'))}</span>
         </button>
       {/if}
     {/each}

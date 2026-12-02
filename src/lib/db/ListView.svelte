@@ -1,6 +1,7 @@
 <script lang="ts">
   /** A list: one line per row, title on the left and properties on the right. */
   import PageIcon from '../components/PageIcon.svelte';
+  import StatusIcon from '../ui/StatusIcon.svelte';
   import { tick } from 'svelte';
   import Icon from '../components/Icon.svelte';
   import Value from './Value.svelte';
@@ -17,6 +18,7 @@
   let { dbId, view, rows, groups, hideDetails = false }: { dbId: string; view: DbView; rows: DbRow[]; groups: Group[] | null; hideDetails?: boolean } = $props();
 
   const c = $derived(view.config);
+  const readOnly = $derived(databases.isReadOnly(dbId));
   const AUTO_SKIP = new Set(['title', 'created', 'edited', 'text', 'id']);
   const allProps = $derived(databases.viewProps(dbId));
   const lazy = new Progressive(80, 150);
@@ -74,10 +76,11 @@
   }
 
   function openRow(id: string) {
+    const target = databases.targetPageId(id);
     if (c.openInSidePanel) {
-      split.show(id);
+      split.show(target);
     } else {
-      store.open(id);
+      store.open(target);
     }
   }
 
@@ -86,14 +89,16 @@
     ui.openMenu({
       x: e.clientX,
       y: e.clientY,
-      items: [
-        { label: t('common.actions.open'), icon: 'expand', action: () => openRow(row.id) },
-        ...(databases.subItems(dbId) ? [{ label: t('dbViews.list.addSubItem'), icon: 'corner-down-right', action: () => void add(null, row) }] : []),
-        { label: t('common.actions.duplicate'), icon: 'copy', action: () => void databases.duplicateRows([row.id]) },
-        { label: t('dbViews.list.saveAsTemplate'), icon: 'template', action: () => void databases.newTemplate(dbId, row) },
-        { separator: true },
-        { label: t('common.actions.delete'), icon: 'trash', danger: true, action: () => void databases.deleteRows([row.id]) },
-      ],
+      items: readOnly
+        ? [{ label: t('common.actions.open'), icon: 'expand', action: () => openRow(row.id) }]
+        : [
+            { label: t('common.actions.open'), icon: 'expand', action: () => openRow(row.id) },
+            ...(databases.subItems(dbId) ? [{ label: t('dbViews.list.addSubItem'), icon: 'corner-down-right', action: () => void add(null, row) }] : []),
+            { label: t('common.actions.duplicate'), icon: 'copy', action: () => void databases.duplicateRows([row.id]) },
+            { label: t('dbViews.list.saveAsTemplate'), icon: 'template', action: () => void databases.newTemplate(dbId, row) },
+            { separator: true },
+            { label: t('common.actions.delete'), icon: 'trash', danger: true, action: () => void databases.deleteRows([row.id]) },
+          ],
     });
   }
 </script>
@@ -134,9 +139,19 @@
               data-tip={t('dbViews.list.subItems', { count: k })}><Icon name="chevron-right" size={12} stroke={2.4} /></button
             >
           {/if}
-        <button class="line" class:nested onclick={() => openRow(row.id)} onfocus={() => { if (c.openInSidePanel) split.show(row.id); }} oncontextmenu={(e) => menu(e, row)}>
-          <span class="lead">{#if page?.icon}<PageIcon icon={page.icon} />{:else}<Icon name="page" size={15} />{/if}</span>
-          <span class="title" class:untitled={!page?.title}>{page?.title || t('common.untitled')}</span>
+        <button class="line" class:nested onclick={() => openRow(row.id)} onfocus={() => { if (c.openInSidePanel) split.show(databases.targetPageId(row.id)); }} oncontextmenu={(e) => menu(e, row)}>
+          <span class="lead">
+            {#if readOnly}
+              {@const sp = databases.prop(dbId, 'status')}
+              {@const so = sp ? (sp.config.options ?? []).find((o) => o.id === row.cells.status) : null}
+              <StatusIcon id={so?.id ?? 'todo'} group={so?.group ?? 'todo'} color={so?.color} size={14} />
+            {:else if page?.icon}
+              <PageIcon icon={page.icon} />
+            {:else}
+              <Icon name="page" size={15} />
+            {/if}
+          </span>
+          <span class="title" class:untitled={!(readOnly ? row.cells.title : page?.title)}>{(readOnly ? (typeof row.cells.title === 'string' ? row.cells.title : '') : page?.title) || t('common.untitled')}</span>
           <span class="allProps">
             {#each shownFor(row) as p (p.id)}<span class="prop" data-tip={p.name}><Value {dbId} {row} prop={p} compact /></span>{/each}
           </span>
@@ -146,7 +161,7 @@
     {/each}
   {/each}
   {#if sections.reduce((n, s) => n + s.items.length, 0) < total}<div class="more" {@attach lazy.more}></div>{/if}
-  {#if !hideDetails}
+  {#if !hideDetails && !readOnly}
     <button class="line add" onclick={() => add()}><span class="lead"><Icon name="plus" size={15} /></span><span class="title">{t('common.actions.new')}</span></button>
   {/if}
 </div>
@@ -160,9 +175,15 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    height: 36px;
-    margin-top: 10px;
-    padding: 0 8px;
+    height: 32px;
+    margin-top: 12px;
+    margin-bottom: 2px;
+    padding: 0 10px;
+    border-radius: var(--r-sm);
+    background: var(--bg-grouped);
+  }
+  .group:first-child {
+    margin-top: 4px;
   }
   .g-label {
     font-size: var(--fs-ui);
@@ -171,36 +192,51 @@
   }
   .count {
     font-size: var(--fs-footnote);
+    font-variant-numeric: tabular-nums;
     color: var(--text-3);
   }
   .line {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 10px;
     width: 100%;
-    min-height: 38px;
-    padding: 4px 8px;
+    min-height: 36px;
+    padding: 4px 10px;
     border-radius: var(--r-sm);
     text-align: left;
-    box-shadow: inset 0 -1px 0 var(--separator);
     transition: background-color var(--dur-fast) var(--ease);
+  }
+  .line::after {
+    content: '';
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 0;
+    height: 1px;
+    background: color-mix(in srgb, var(--separator) 72%, transparent);
+    pointer-events: none;
   }
   .line:hover {
     background: var(--fill);
   }
+  .line:hover::after,
+  .line.add::after {
+    display: none;
+  }
   .line-wrap {
     position: relative;
     content-visibility: auto;
-    contain-intrinsic-block-size: auto 38px;
+    contain-intrinsic-block-size: auto 36px;
   }
   .line.nested {
-    padding-left: calc(8px + var(--indent) + 22px);
+    padding-left: calc(10px + var(--indent) + 22px);
   }
   .twisty {
     position: absolute;
     z-index: 1;
     top: 50%;
-    left: calc(6px + var(--indent));
+    left: calc(8px + var(--indent));
     translate: 0 -50%;
     display: grid;
     place-items: center;

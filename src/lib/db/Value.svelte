@@ -5,10 +5,13 @@
    * Used by table cells, cards and a row's property list.
    */
   import PageIcon from '../components/PageIcon.svelte';
+  import StatusIcon from '../ui/StatusIcon.svelte';
   import { openUrl } from '@tauri-apps/plugin-opener';
   import Icon from '../components/Icon.svelte';
   import { databases } from '../databases.svelte';
   import { colorVar } from '../colors';
+  import { clock } from '../clock.svelte';
+  import { pageDisplayTitle } from '../dates';
   import { library } from '../library.svelte';
   import { planner } from '../planner.svelte';
   import { store } from '../store.svelte';
@@ -17,7 +20,7 @@
   import { t } from '../i18n';
   import { FDate, FormulaError, formatDateValue as fDate } from './formula';
   import { formatDateValue, formatNumber, option } from './schema';
-  import type { DateValue, DbRow, Property } from '../types';
+  import { TASKS_DB_ID, type DateValue, type DbRow, type Property } from '../types';
 
   let {
     dbId,
@@ -88,12 +91,19 @@
 
 {#if prop.type === 'title'}
   <span class="v-title" class:wrap>
-    {#if page?.icon}
-      <span class="emoji"><PageIcon icon={page.icon} /></span>
+    {#if dbId === TASKS_DB_ID}
+      {@const statusProp = databases.prop(dbId, 'status')}
+      {@const statusOpt = statusProp ? option(statusProp, row.cells.status) : null}
+      <span class="glyph"><StatusIcon id={statusOpt?.id ?? 'todo'} group={statusOpt?.group ?? 'todo'} color={statusOpt?.color} size={14} /></span>
+      <span class="t">{typeof v === 'string' ? v : ''}</span>
     {:else}
-      <span class="glyph"><Icon name={page?.kind === 'database' ? 'database' : 'page'} size={14} /></span>
+      {#if page?.icon}
+        <span class="emoji"><PageIcon icon={page.icon} /></span>
+      {:else}
+        <span class="glyph"><Icon name={page?.kind === 'database' ? 'database' : 'page'} size={14} /></span>
+      {/if}
+      <span class="t">{pageDisplayTitle(page, clock.today)}</span>
     {/if}
-    <span class="t">{page?.title || ''}</span>
   </span>
 {:else if prop.id === 'database'}
   {#if v}

@@ -159,7 +159,7 @@ export function pageMenuItems(id: string, opts: { words?: number; sidebar?: bool
     { label: t('pages.menu.openInNewTab'), icon: 'plus', hint: t('pages.menu.modClick', { mod: MOD }), action: () => void tabs.openPage(id) },
     { label: t('common.actions.openToTheSide'), icon: 'split', hint: t('pages.menu.altClick'), action: () => split.show(id) },
   ];
-  if (opts.sidebar) {
+  if (opts.sidebar && page.kind !== 'daily') {
     items.push({
       label: t('common.actions.rename'),
       icon: 'pencil',

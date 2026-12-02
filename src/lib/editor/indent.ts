@@ -34,7 +34,7 @@ export const Indent = Extension.create({
               if (indent <= 0) return {};
               return {
                 'data-indent': String(indent),
-                style: `margin-left: ${indent * 26}px;`,
+                style: `margin-left: ${indent * 28}px;`,
               };
             },
           },
@@ -56,6 +56,8 @@ export const Indent = Extension.create({
 
       doc.nodesBetween(from, to, (node: any, pos: number) => {
         if (types.includes(node.type.name)) {
+          const parentName = doc.resolve(pos).parent.type.name;
+          if (parentName === 'taskItem' || parentName === 'listItem') return false;
           const current = node.attrs.indent ?? 0;
           const next = Math.min(maxLevel, Math.max(minLevel, current + delta));
           if (next !== current) {

@@ -96,5 +96,21 @@
     "databasesFolder": "Bases de datos",
     "reservedName": "{name} (página)",
     "missingImage": "[{alt}]"
+  },
+  "daily": {
+    "activityTitle": "Páginas de este día",
+    "activityCount": {
+      "one": "{count} página",
+      "other": "{count} páginas"
+    },
+    "remindersTitle": "Recordatorios",
+    "remindersCount": {
+      "one": "{count} recordatorio",
+      "other": "{count} recordatorios"
+    },
+    "reminderFallback": "Recordatorio",
+    "created": "Creada",
+    "edited": "Modificada",
+    "emptyHint": "Planifica tu día, anota ideas rápidas…"
   }
 }

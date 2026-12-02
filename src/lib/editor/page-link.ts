@@ -1,6 +1,8 @@
 import { Node, mergeAttributes } from '@tiptap/core';
 import { mount, unmount } from 'svelte';
 import ItemChip from './ItemChip.svelte';
+import { clock } from '../clock.svelte';
+import { pageDisplayTitle } from '../dates';
 import { t } from '../i18n';
 import { library } from '../library.svelte';
 import { planner } from '../planner.svelte';
@@ -13,7 +15,8 @@ export function titleOf(id: string, kind: MentionKind = 'page'): string {
   if (kind === 'assignment') return planner.assignmentById.get(id)?.title || t('common.untitled');
   if (kind === 'event') return planner.eventById.get(id)?.title || t('common.untitled');
   if (kind === 'file') return library.byId.get(id)?.name || t('blocks.file.fallbackName');
-  return store.byId.get(id)?.title || t('common.untitled');
+  const p = store.byId.get(id);
+  return p ? pageDisplayTitle(p, clock.today) || t('common.untitled') : t('common.untitled');
 }
 
 function chipView(block: boolean) {

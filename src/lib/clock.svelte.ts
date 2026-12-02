@@ -4,9 +4,11 @@ import { nowTime, todayISO } from './dates';
 
 export const clock = $state({ today: todayISO(), time: nowTime() });
 
-setInterval(() => {
+export function refreshClock() {
   const today = todayISO();
   const time = nowTime();
   if (today !== clock.today) clock.today = today;
   if (time !== clock.time) clock.time = time;
-}, 15_000);
+}
+
+setInterval(refreshClock, 15_000);

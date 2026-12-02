@@ -1,6 +1,7 @@
 <script lang="ts">
   import Logo from './Logo.svelte';
   import PageIcon from './PageIcon.svelte';
+  import SidebarCalendar from './SidebarCalendar.svelte';
   import Icon from './Icon.svelte';
   import TreeItem, { drag, pageDragImage } from './TreeItem.svelte';
   import { prefs, syncSystemTheme, type Theme } from '../prefs.svelte';
@@ -29,10 +30,10 @@
   let resizing = $state(false);
   let isScrolled = $state(false);
 
-  // 20-30 recently edited pages, newest first
+  // 20-30 recently edited pages (excluding database rows/tasks), newest first
   const recentPages = $derived.by(() => {
     return store.all
-      .filter((p) => !p.deletedAt && p.kind !== 'database' && p.id !== ALL_PAGES_DB_ID && p.id !== TASKS_DB_ID && (!store.isRow(p) || p.parentId === TASKS_DB_ID))
+      .filter((p) => !p.deletedAt && p.kind !== 'database' && p.id !== ALL_PAGES_DB_ID && p.id !== TASKS_DB_ID && !store.isRow(p) && p.parentId !== TASKS_DB_ID)
       .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0))
       .slice(0, 30);
   });
@@ -159,17 +160,21 @@
     </div>
   </div>
 
-  <button class="search" onclick={() => (ui.searchOpen = true)}>
+  <button class="search" class:with-cal={shownInSidebar('dailyCalendar')} onclick={() => (ui.searchOpen = true)}>
     <span class="lead search-icon"><Icon name="search" size={15} stroke={2} /></span>
     <span>{t('common.views.search')}</span>
     {#if searchKeys}<kbd>{searchKeys}</kbd>{/if}
   </button>
 
+  {#if shownInSidebar('dailyCalendar')}
+    <SidebarCalendar />
+  {/if}
+
   {#if shownNav.length}
   <nav class="views" class:scrolled={isScrolled} aria-label={t('shell.sidebar.views')}>
     {#each shownNav as n (n.view)}
       <div class="nav-row" class:active={store.view === n.view}>
-        <button class="nav-main" data-view={n.view} onclick={(e) => { if (n.view === 'tasks') void databases.ensureTasksDatabase(); (e.ctrlKey || e.metaKey ? tabs.open({ view: n.view, id: null }, { focus: false }) : store.go(n.view)); }} onmousedown={(e) => e.button === 1 && e.preventDefault()} onauxclick={(e) => e.button === 1 && (e.preventDefault(), tabs.open({ view: n.view, id: null }, { focus: false }))} oncontextmenu={(e) => sidebarItemMenu(e, n.view)} aria-current={store.view === n.view ? 'page' : undefined} data-tip={n.label} data-tip-key={shortcuts.label(n.key)}>
+        <button class="nav-main" data-view={n.view} onclick={(e) => { if (n.view === 'tasks') { window.dispatchEvent(new Event('td:flush')); void store.flush().then(() => databases.refreshInlineTasks()); } (e.ctrlKey || e.metaKey ? tabs.open({ view: n.view, id: null }, { focus: false }) : store.go(n.view)); }} onmousedown={(e) => e.button === 1 && e.preventDefault()} onauxclick={(e) => e.button === 1 && (e.preventDefault(), tabs.open({ view: n.view, id: null }, { focus: false }))} oncontextmenu={(e) => sidebarItemMenu(e, n.view)} aria-current={store.view === n.view ? 'page' : undefined} data-tip={n.label} data-tip-key={shortcuts.label(n.key)}>
           <span class="lead tinted"><Icon name={n.icon} /></span>
           <span class="label">{n.label}</span>
         </button>
@@ -288,11 +293,20 @@
       </div>
       {#if !prefs.sections.pages}
         <div role="tree" aria-label={t('shell.sidebar.sections.recentPages')}>
-          {#each recentPages as p (p.id)}
-            <div>
-              <TreeItem page={p} recent />
+          {#if !store.loaded}
+            <div class="side-sk" aria-hidden="true">
+              <span class="side-sk-bar w75"></span>
+              <span class="side-sk-bar w55"></span>
+              <span class="side-sk-bar w85"></span>
+              <span class="side-sk-bar w62"></span>
             </div>
-          {/each}
+          {:else}
+            {#each recentPages as p (p.id)}
+              <div>
+                <TreeItem page={p} recent />
+              </div>
+            {/each}
+          {/if}
         </div>
         {#if store.loaded && recentPages.length === 0}
           <button class="row-btn muted" onclick={() => void store.create(null)}>
@@ -358,6 +372,22 @@
   .sidebar.resizing {
     cursor: col-resize;
   }
+  .side-sk {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 6px 12px 10px;
+  }
+  .side-sk-bar {
+    height: 14px;
+    border-radius: 5px;
+    background: var(--fill, rgba(128, 128, 128, 0.1));
+    opacity: 0.7;
+  }
+  .side-sk-bar.w75 { width: 75%; }
+  .side-sk-bar.w55 { width: 55%; }
+  .side-sk-bar.w85 { width: 85%; }
+  .side-sk-bar.w62 { width: 62%; }
 
   /* Header: aligned to the title bar's height. */
   .head {
@@ -423,6 +453,9 @@
     font-size: var(--fs-body-ui);
     text-align: left;
     transition: background-color var(--dur-fast) var(--ease);
+  }
+  .search.with-cal {
+    margin-bottom: 8px;
   }
   .search:hover {
     background: var(--fill-2);

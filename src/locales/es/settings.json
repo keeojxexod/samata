@@ -15,6 +15,16 @@
     "yourName": "Tu nombre",
     "@yourName": "Configuración → Tú: placeholder y nombre accesible del campo para el nombre propio de la persona"
   },
+  "app": {
+    "title": "Aplicación",
+    "closeToTray": "Minimizar a la bandeja al cerrar",
+    "closeToTrayHint": "Al cerrar la ventana, Samata se oculta en la bandeja del sistema y libera memoria para abrirse más rápido",
+    "autoUpdate": "Actualizaciones automáticas",
+    "autoUpdateHint": "Buscar y descargar nuevas versiones desde GitHub automáticamente",
+    "updates": "Actualizaciones",
+    "versionLabel": "Versión actual: {version}",
+    "readyLabel": "Samata {version} está listo para instalarse"
+  },
   "account": {
     "title": "Cuenta",
     "@title": "Configuración: encabezado de la sección sobre la cuenta iniciada",

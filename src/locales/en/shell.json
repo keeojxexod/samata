@@ -85,8 +85,20 @@
     "@hideItem": "right-click menu command on a sidebar item (Home, Courses…) that stops showing it in the sidebar",
     "customize": "Customize Sidebar…",
     "@customize": "right-click menu command that opens Settings, where the sidebar's items are turned on and off",
+    "dailyCalendar": {
+      "title": "Mini Calendar",
+      "today": "Today",
+      "month": "Month",
+      "week": "Week",
+      "previousMonth": "Previous month",
+      "nextMonth": "Next month",
+      "previousWeek": "Previous week",
+      "nextWeek": "Next week",
+      "hasNote": "Has daily note"
+    },
     "hidden": {
       "@home": "message after Home was hidden from the sidebar. “Settings → Sidebar” names the Sidebar section of Settings: use the same words as there. Same for the others in this group",
+      "dailyCalendar": "Mini Calendar is hidden. Settings → Sidebar shows it again.",
       "home": "Home is hidden. Settings → Sidebar shows it again.",
       "assignments": "Assignments is hidden. Settings → Sidebar shows it again.",
       "calendar": "Calendar is hidden. Settings → Sidebar shows it again.",

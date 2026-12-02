@@ -55,11 +55,13 @@
   };
 
   const c = $derived(view.config);
+  const readOnly = $derived(databases.isReadOnly(dbId));
   function openRow(id: string) {
+    const target = databases.targetPageId(id);
     if (c.openInSidePanel) {
-      split.show(id);
+      split.show(target);
     } else {
-      store.open(id);
+      store.open(target);
     }
   }
   const columns = $derived(databases.viewProps(dbId).filter((p) => p.type === 'title' || !(c.hidden ?? []).includes(p.id)));
@@ -285,7 +287,10 @@
     const prop = columns[p.c];
     const el = cellEl(p);
     if (!row || !prop || !el) return;
-    if (prop.id === 'database' || prop.id === 'favorite' || prop.id === 'links' || prop.id === 'backlinks' || prop.type === 'created' || prop.type === 'edited') return;
+    if (!databases.canEditProp(dbId, prop)) {
+      if (readOnly && initial === undefined) openRow(row.id);
+      return;
+    }
     if (!EDITABLE.has(prop.type)) {
       if (prop.type === 'formula') ui.formula = { dbId, propId: prop.id };
       else if (prop.type === 'button' && initial === undefined) databases.press(row, prop);
@@ -322,9 +327,9 @@
     dragging = true;
     const prop = columns[col];
     // Pickers open on the first click; text edits on the second.
-    if (prop?.id === 'database' || prop?.id === 'favorite' || prop?.id === 'links' || prop?.id === 'backlinks' || prop?.type === 'created' || prop?.type === 'edited') {
+    if (!prop || !databases.canEditProp(dbId, prop)) {
       // Read-only cell
-    } else if (prop && ['select', 'multiSelect', 'status', 'date', 'relation', 'course', 'files', 'tags'].includes(prop.type)) {
+    } else if (['select', 'multiSelect', 'status', 'date', 'relation', 'course', 'files', 'tags'].includes(prop.type)) {
       void tick().then(() => startEdit({ r, c: col }));
     } else if (was) startEdit({ r, c: col });
   }
@@ -350,7 +355,7 @@
   }
 
   function clear() {
-    if (!range) return;
+    if (readOnly || !range) return;
     const changes: CellSet[] = cellsIn(range)
       .filter((x) => EDITABLE.has(x.prop.type))
       .map((x) => ({ ...x, value: x.prop.type === 'title' ? '' : null }));
@@ -375,7 +380,7 @@
   }
 
   function fillDown() {
-    if (!range || range.r0 === range.r1) return;
+    if (readOnly || !range || range.r0 === range.r1) return;
     const changes: CellSet[] = [];
     for (let col = range.c0; col <= range.c1; col++) {
       const p = columns[col];
@@ -387,7 +392,7 @@
   }
 
   async function paste(text: string) {
-    if (!sel) return;
+    if (readOnly || !sel) return;
     const table = text.includes('\t') || text.includes('\n') ? parseCsv(text.replace(/\r?\n$/, ''), '\t') : [[text]];
     if (!table.length) return;
     const start = range ? { r: range.r0, c: range.c0 } : sel;
@@ -721,7 +726,7 @@
     ondrop={onRowDrop}
   >
     <div class="gutter" class:pinned={pinned.pinned.length > 0} style:left="0px">
-      {#if manual}
+      {#if manual && !readOnly}
         <span
           class="handle"
           draggable="true"
@@ -738,7 +743,9 @@
           }}
         ><Icon name="grip" size={14} /></span>
       {/if}
-      <button class="pick round" class:on={picked.has(row.id)} onmousedown={(e) => e.preventDefault()} onclick={() => togglePick(row.id)} aria-label={t('dbTable.row.select')} tabindex="-1"></button>
+      {#if !readOnly}
+        <button class="pick round" class:on={picked.has(row.id)} onmousedown={(e) => e.preventDefault()} onclick={() => togglePick(row.id)} aria-label={t('dbTable.row.select')} tabindex="-1"></button>
+      {/if}
     </div>
     {#each columns as p, col (p.id)}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -750,7 +757,7 @@
         class:in-range={inRange(r, col) && !!anchor}
         class:right={p.type === 'number' || (p.type === 'formula' && databases.kind(dbId, p) === 'number') || (p.type === 'rollup' && databases.kind(dbId, p) === 'number')}
         class:center={p.type === 'checkbox'}
-        class:computed={!EDITABLE.has(p.type) || p.id === 'database' || p.id === 'favorite' || p.id === 'links' || p.id === 'backlinks' || p.type === 'created' || p.type === 'edited'}
+        class:computed={!databases.canEditProp(dbId, p)}
         style:left={pinnedSet.has(p.id) ? `${pinnedLeft.get(p.id) ?? 0}px` : null}
         data-r={r}
         data-c={col}
@@ -815,7 +822,9 @@
     <div class="head-inner">
     <div class="head" bind:this={head} role="row" style:grid-template-columns={template}>
       <div class="gutter" class:pinned={pinned.pinned.length > 0} style:left="0px">
-        <button class="pick round" class:on={picked.size > 0 && picked.size === flat.length} class:some={picked.size > 0 && picked.size < flat.length} onclick={pickAll} aria-label={t('dbTable.selection.selectAll')} tabindex="-1"></button>
+        {#if !readOnly}
+          <button class="pick round" class:on={picked.size > 0 && picked.size === flat.length} class:some={picked.size > 0 && picked.size < flat.length} onclick={pickAll} aria-label={t('dbTable.selection.selectAll')} tabindex="-1"></button>
+        {/if}
       </div>
       {#each columns as p (p.id)}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -856,7 +865,7 @@
           <span class="resize" onpointerdown={(e) => startResize(e, p)} ondblclick={(e) => (e.stopPropagation(), resetWidth(p))} onclick={(e) => e.stopPropagation()}></span>
         </div>
       {/each}
-      {#if dbId !== ALL_PAGES_DB_ID}
+      {#if dbId !== ALL_PAGES_DB_ID && !readOnly}
         <button class="th add" onclick={(e) => (addAnchor = e.currentTarget as Element)} data-tip={t('dbTable.addProperty')} aria-label={t('dbTable.addProperty')}><Icon name="plus" size={15} /></button>
       {/if}
     </div>
@@ -894,7 +903,9 @@
               <button class="chev" class:closed={collapsed.has(g.key)} onclick={() => toggleGroup(g.key)} aria-label={collapsed.has(g.key) ? t('dbTable.group.show') : t('dbTable.group.hide')}><Icon name="chevron-down" size={13} stroke={2.2} /></button>
               {#if g.key && g.color}<span class="pill" class:status={databases.prop(dbId, c.group)?.type === 'status'} style:--pill={g.color}><span>{g.label}</span></span>{:else}<span class="g-label">{g.label}</span>{/if}
               <span class="g-count">{fmt.number(g.total ?? g.rows.length)}</span>
-              <button class="icon-btn g-add" onclick={() => newRow(g)} aria-label={t('dbTable.group.newRowIn', { group: g.label })} data-tip={t('dbTable.group.newRowHere')}><Icon name="plus" size={14} /></button>
+              {#if !readOnly}
+                <button class="icon-btn g-add" onclick={() => newRow(g)} aria-label={t('dbTable.group.newRowIn', { group: g.label })} data-tip={t('dbTable.group.newRowHere')}><Icon name="plus" size={14} /></button>
+              {/if}
             </div>
             {#if !collapsed.has(g.key)}
               {#each g.rows.filter((r) => shownIds.has(r.id)) as row (row.id)}{@render rowEl(row)}{/each}
@@ -916,7 +927,7 @@
         </div>
       {/if}
 
-      {#if !hideDetails}
+      {#if !hideDetails && !readOnly}
         <button class="add-row" onclick={() => newRow(undefined, undefined, true)}><Icon name="plus" size={14} /> {t('common.actions.new')}</button>
 
         <div class="calc" style:grid-template-columns={template}>

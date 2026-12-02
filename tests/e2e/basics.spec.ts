@@ -151,11 +151,12 @@ test('new page, slash menu, events and history', async ({ page }) => {
     await expect(page.locator('.sidebar .row', { hasText: 'Weekly plan' })).toBeVisible();
   });
 
-  await test.step('the slash menu lists the Planner group', async () => {
+  await test.step('the slash menu lists the Planner event action separated by hairline', async () => {
     await page.keyboard.press('Enter');
     await wait(200);
     await page.keyboard.type('/');
-    await expect(page.locator('.suggest .group', { hasText: 'Planner' })).toBeVisible();
+    await expect(page.locator('.suggest .group-sep').first()).toBeVisible();
+    await expect(page.locator('.suggest .row', { hasText: /Event|Событие/ })).toBeVisible();
     await page.keyboard.press('Escape');
   });
 

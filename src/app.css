@@ -121,18 +121,18 @@
   --raised: var(--bg-elevated);
   --knob: var(--bg-elevated);
 
-  /* Label palette (Apple system colours), for courses, events and accents. */
-  --c-red: #ff3b30;
-  --c-orange: #ff9500;
-  --c-yellow: #ffcc00;
-  --c-green: #34c759;
-  --c-teal: #30b0c7;
-  --c-blue: #007aff;
-  --c-indigo: #5856d6;
-  --c-purple: #af52de;
-  --c-pink: #ff2d55;
-  --c-gray: #8e8e93;
-  --danger: #e5352b;
+  /* Balanced accent & icon palette, legible on light surfaces without neon glare. */
+  --c-red: #d1433b;
+  --c-orange: #c96818;
+  --c-yellow: #9a6d06;
+  --c-green: #26894d;
+  --c-teal: #1d8496;
+  --c-blue: #2667cc;
+  --c-indigo: #5049b8;
+  --c-purple: #8744b5;
+  --c-pink: #c73c73;
+  --c-gray: #6e737b;
+  --danger: #c93b33;
 
   --selection: color-mix(in srgb, var(--text) 13%, transparent);
   --mark: color-mix(in srgb, var(--text) 8%, var(--bg));
@@ -211,17 +211,17 @@
   --raised: color-mix(in srgb, var(--text) 14%, var(--bg-elevated));
   --knob: color-mix(in srgb, var(--text) 22%, var(--bg-elevated));
 
-  --c-red: #ff453a;
-  --c-orange: #ff9f0a;
-  --c-yellow: #ffd60a;
-  --c-green: #30d158;
-  --c-teal: #40c8e0;
-  --c-blue: #0a84ff;
-  --c-indigo: #5e5ce6;
-  --c-purple: #bf5af2;
-  --c-pink: #ff375f;
-  --c-gray: #98989d;
-  --danger: #ff453a;
+  --c-red: #e56b63;
+  --c-orange: #e09145;
+  --c-yellow: #d9b043;
+  --c-green: #4fb875;
+  --c-teal: #49b3c4;
+  --c-blue: #5896e8;
+  --c-indigo: #7c77db;
+  --c-purple: #aa72d6;
+  --c-pink: #df6998;
+  --c-gray: #8e939c;
+  --danger: #e56b63;
 
   --selection: color-mix(in srgb, var(--text) 22%, transparent);
   --mark: color-mix(in srgb, var(--text) 16%, var(--bg));
@@ -420,8 +420,8 @@
   --selection: color-mix(in srgb, var(--accent) 24%, transparent);
   --focus: color-mix(in srgb, var(--accent) 60%, transparent);
 }
-/* Light accents need dark marks on them to stay legible. */
-:root[data-accent='yellow'],
+/* Bright dark-mode accents need dark marks on them to stay legible. */
+:root[data-accent='yellow'][data-theme='dark'],
 :root[data-accent='orange'][data-theme='dark'],
 :root[data-accent='green'][data-theme='dark'],
 :root[data-accent='teal'][data-theme='dark'] {
@@ -1185,7 +1185,9 @@ html.printing .prose > :is(ul, ol) > li {
   text-decoration-color: var(--text);
 }
 
-.prose mark {
+.prose mark,
+.title mark,
+.task-content-slot mark {
   background: var(--mark);
   color: inherit;
   border-radius: 4px;
@@ -1279,11 +1281,11 @@ html.printing .prose > :is(ul, ol) > li {
 [data-text-color='purple'], mark[data-color='purple'], .swatch-ink[data-ink='purple'] { --ink: var(--c-purple); }
 [data-text-color='pink'], mark[data-color='pink'], .swatch-ink[data-ink='pink'] { --ink: var(--c-pink); }
 [data-text-color='gray'], mark[data-color='gray'], .swatch-ink[data-ink='gray'] { --ink: var(--c-gray); }
-.prose [data-text-color],
+[data-text-color],
 .swatch-ink.text {
   color: color-mix(in oklab, var(--ink) var(--ink-amount), var(--ink-toward));
 }
-.prose mark[data-color],
+mark[data-color],
 .swatch-ink.tint {
   background: color-mix(in srgb, var(--ink) var(--tint-amount), var(--bg));
 }
@@ -1410,7 +1412,7 @@ html.printing .prose > :is(ul, ol) > li {
   padding-left: 0;
 }
 .prose ul[data-type='taskList'] ul[data-type='taskList'] {
-  padding-left: 26px;
+  padding-left: 0;
 }
 .prose ul[data-type='taskList'] li {
   display: flex;
@@ -1419,8 +1421,13 @@ html.printing .prose > :is(ul, ol) > li {
 }
 .prose ul[data-type='taskList'] li > label {
   flex: none;
-  display: block;
-  padding-top: calc(1px + 0.8125em + var(--optical) - 9px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 1.625em;
+  margin-top: 1px;
+  padding: 0;
   user-select: none;
   cursor: pointer;
 }
@@ -1474,7 +1481,9 @@ html.printing .prose > :is(ul, ol) > li {
     transform: scale(0.82);
   }
 }
-.prose ul[data-type='taskList'] li[data-checked='true'] > div > p {
+.prose ul[data-type='taskList'] li[data-checked='true'] > div > p,
+.prose ul[data-type='taskList'] li[data-status='done'] > div > p,
+.prose ul[data-type='taskList'] li[data-status='canceled'] > div > p {
   color: var(--text-3);
   text-decoration: line-through;
   text-decoration-color: var(--text-4);
@@ -1868,13 +1877,11 @@ html.printing .prose > :is(ul, ol) > li {
 .prose .page-mention .chip {
   height: auto !important;
   min-height: 0 !important;
-  font-size: inherit;
-  vertical-align: middle;
+  vertical-align: baseline;
 }
 .prose .page-link .chip {
   height: auto !important;
   min-height: 0 !important;
-  font-size: inherit;
 }
 
 .prose [data-indent] {
@@ -1895,11 +1902,11 @@ html.printing .prose > :is(ul, ol) > li {
   content: var(--list-hint);
 }
 .prose :is(td, th) p.is-empty::before {
-  content: none;
+  content: none !important;
 }
 
 /* A whole block selected (via the handle or arrow keys). */
-.prose .ProseMirror-selectednode:not(img):not([data-resize-container]):not(hr):not(.database-block):not(.task-block-wrapper) {
+.prose .ProseMirror-selectednode:not(img):not([data-resize-container]):not(hr):not(.database-block) {
   border-radius: var(--r-xs);
   background: var(--selection);
   box-shadow: 0 0 0 3px var(--selection);

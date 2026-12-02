@@ -326,6 +326,7 @@ CREATE INDEX page_links_page ON page_links(page_rid);
 CREATE TABLE page_derived (
   rid   INTEGER PRIMARY KEY,
   todos    TEXT NOT NULL DEFAULT '[]',
+  tasks    TEXT NOT NULL DEFAULT '[]',
   cards    TEXT NOT NULL DEFAULT '[]',
   card_ids TEXT NOT NULL DEFAULT '[]'
 );
@@ -979,6 +980,60 @@ impl Db {
             tx.execute_batch("PRAGMA user_version = 20;")?;
             tx.commit()?;
         }
+        if version < 21 {
+            let tx = conn.transaction()?;
+            let has_tasks_col: bool = tx
+                .prepare("SELECT 1 FROM pragma_table_info('page_derived') WHERE name = 'tasks'")?
+                .exists([])?;
+            if !has_tasks_col {
+                tx.execute_batch("ALTER TABLE page_derived ADD COLUMN tasks TEXT NOT NULL DEFAULT '[]';")?;
+            }
+            let pages_with_tasks: Vec<(i64, String)> = {
+                let mut stmt = tx.prepare(
+                    "SELECT c.rid, c.content FROM page_content c WHERE c.content LIKE '%taskItem%'",
+                )?;
+                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                rows.collect::<rusqlite::Result<_>>()?
+            };
+            for (rid, content) in pages_with_tasks {
+                let d = crate::organize::derive(&content);
+                tx.execute(
+                    "INSERT INTO page_derived (rid, todos, tasks, cards, card_ids) VALUES (?1, ?2, ?3, ?4, ?5)
+                     ON CONFLICT (rid) DO UPDATE SET todos = excluded.todos, tasks = excluded.tasks, cards = excluded.cards, card_ids = excluded.card_ids",
+                    params![rid, d.todos, d.tasks, d.cards, d.card_ids],
+                )?;
+            }
+            tx.execute_batch("PRAGMA user_version = 21;")?;
+            tx.commit()?;
+        }
+        if version < 22 {
+            let tx = conn.transaction()?;
+            let pages_with_tasks: Vec<(i64, String)> = {
+                let mut stmt = tx.prepare(
+                    "SELECT c.rid, c.content FROM page_content c WHERE c.content LIKE '%taskItem%'",
+                )?;
+                let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                rows.collect::<rusqlite::Result<_>>()?
+            };
+            for (rid, content) in pages_with_tasks {
+                let d = crate::organize::derive(&content);
+                tx.execute(
+                    "UPDATE page_derived SET todos = ?1, tasks = ?2 WHERE rid = ?3",
+                    params![d.todos, d.tasks, rid],
+                )?;
+            }
+            tx.execute_batch("PRAGMA user_version = 22;")?;
+            tx.commit()?;
+        }
+        if version < 23 {
+            conn.execute_batch(
+                "CREATE TABLE IF NOT EXISTS fired_reminders (
+                     key TEXT PRIMARY KEY,
+                     fired_at INTEGER NOT NULL
+                 );
+                 PRAGMA user_version = 23;",
+            )?;
+        }
         // Safety check: ensure page_yjs table has the correct schema (id column exists)
         let page_yjs_table_exists: bool = conn
             .query_row(
@@ -1126,6 +1181,48 @@ impl Db {
         }
         let id = insert_page(&tx, parent_id, title, icon, "", "")?;
         place(&tx, &id, parent_id, index)?;
+        let stamp = crate::sync::tick(&tx)?;
+        stamp_page(&tx, &id, PAGE_FIELDS, &stamp)?;
+        let meta = meta_by_id(&tx, &id)?;
+        tx.commit()?;
+        Ok(meta)
+    }
+
+    /// Returns the existing live daily page for `date` (`YYYY-MM-DD`) or creates one at root.
+    pub fn ensure_daily_page(
+        &self,
+        date: &str,
+        content: Option<&str>,
+        text: Option<&str>,
+    ) -> Result<PageMeta> {
+        let bytes = date.as_bytes();
+        let valid = bytes.len() == 10
+            && bytes[4] == b'-'
+            && bytes[7] == b'-'
+            && date[..4].bytes().all(|b| b.is_ascii_digit())
+            && date[5..7].bytes().all(|b| b.is_ascii_digit())
+            && date[8..10].bytes().all(|b| b.is_ascii_digit());
+        if !valid {
+            return err("Invalid daily note date");
+        }
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let existing: Option<String> = tx
+            .query_row(
+                "SELECT id FROM pages WHERE kind = 'daily' AND title = ?1 AND deleted_at IS NULL LIMIT 1",
+                [date],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(id) = existing {
+            let meta = meta_by_id(&tx, &id)?;
+            tx.commit()?;
+            return Ok(meta);
+        }
+        let icon = format!("daily:{}", &date[8..10]);
+        let id = insert_page(&tx, None, date, &icon, content.unwrap_or(""), text.unwrap_or(""))?;
+        tx.execute("UPDATE pages SET kind = 'daily' WHERE id = ?1", [&id])?;
+        place(&tx, &id, None, None)?;
         let stamp = crate::sync::tick(&tx)?;
         stamp_page(&tx, &id, PAGE_FIELDS, &stamp)?;
         let meta = meta_by_id(&tx, &id)?;
@@ -1920,9 +2017,9 @@ pub(crate) fn index_content(conn: &Connection, rid: i64, content: &str) -> Resul
     }
     let d = crate::organize::derive(content);
     conn.execute(
-        "INSERT INTO page_derived (rid, todos, cards, card_ids) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT (rid) DO UPDATE SET todos = excluded.todos, cards = excluded.cards, card_ids = excluded.card_ids",
-        params![rid, d.todos, d.cards, d.card_ids],
+        "INSERT INTO page_derived (rid, todos, tasks, cards, card_ids) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (rid) DO UPDATE SET todos = excluded.todos, tasks = excluded.tasks, cards = excluded.cards, card_ids = excluded.card_ids",
+        params![rid, d.todos, d.tasks, d.cards, d.card_ids],
     )?;
     Ok(())
 }
@@ -2345,5 +2442,30 @@ mod tests {
         let content = db.get_page(&copy.id).unwrap().content;
         assert!(content.contains(&copied_child.id), "links point at the copied child");
         assert!(!content.contains(&b.id));
+    }
+
+    #[test]
+    fn ensure_daily_page_is_unique_per_date_and_persists_content() {
+        let (db, _) = temp_db();
+        let d1 = db
+            .ensure_daily_page(
+                "2026-12-02",
+                Some(r#"{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Plan"}]}]}"#),
+                Some("Plan"),
+            )
+            .unwrap();
+        assert_eq!(d1.kind, "daily");
+        assert_eq!(d1.title, "2026-12-02");
+        assert_eq!(d1.icon, "daily:02");
+        assert!(d1.parent_id.is_none());
+
+        let d1_again = db.ensure_daily_page("2026-12-02", None, None).unwrap();
+        assert_eq!(d1_again.id, d1.id);
+        let page = db.get_page(&d1.id).unwrap();
+        assert!(page.content.contains("Plan"));
+
+        db.trash_page(&d1.id).unwrap();
+        let d1_new = db.ensure_daily_page("2026-12-02", None, None).unwrap();
+        assert_ne!(d1_new.id, d1.id);
     }
 }

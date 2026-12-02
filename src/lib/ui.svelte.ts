@@ -67,6 +67,18 @@ export interface TagPickerState {
   id: string;
 }
 
+export interface DatePickerPopoverState {
+  anchor: Element | DOMRect;
+  value: string;
+  withTime?: boolean;
+  repeat?: 'none' | 'daily' | 'weekly' | 'monthly';
+  until?: string | null;
+  onPick: (date: string) => void;
+  onPickReminder?: (res: { at: string; repeat: 'none' | 'daily' | 'weekly' | 'monthly'; until: string | null }) => void;
+  onRemove?: () => void;
+  onCancel?: () => void;
+}
+
 /** An assignment or event sheet: an existing item (id) or a new one (draft). */
 export interface SheetState<P> {
   id: string | null;
@@ -95,6 +107,7 @@ class UI {
   iconPicker = $state<IconPickerState | null>(null);
   filePicker = $state<FilePickerState | null>(null);
   tagPicker = $state<TagPickerState | null>(null);
+  datePicker = $state<DatePickerPopoverState | null>(null);
   /** Quick Capture; the text it opens with. */
   capture = $state<{ text: string } | null>(null);
   confirmState = $state<ConfirmState | null>(null);
@@ -182,6 +195,35 @@ class UI {
     this.iconPicker = { x: r.left, y: r.bottom + 6, onPick, onRemove, current };
   }
 
+  pickDate(
+    anchor: Element | DOMRect,
+    onPick: (date: string) => void,
+    value = '',
+    opts:
+      | {
+          withTime?: boolean;
+          repeat?: 'none' | 'daily' | 'weekly' | 'monthly';
+          until?: string | null;
+          onPickReminder?: (res: { at: string; repeat: 'none' | 'daily' | 'weekly' | 'monthly'; until: string | null }) => void;
+          onRemove?: () => void;
+          onCancel?: () => void;
+        }
+      | (() => void) = {},
+  ) {
+    const resolved = typeof opts === 'function' ? { onCancel: opts } : opts;
+    this.datePicker = {
+      anchor,
+      value,
+      withTime: resolved.withTime,
+      repeat: resolved.repeat,
+      until: resolved.until,
+      onPick,
+      onPickReminder: resolved.onPickReminder,
+      onRemove: resolved.onRemove,
+      onCancel: resolved.onCancel,
+    };
+  }
+
   confirm(opts: { title: string; message: string; confirmLabel?: string; danger?: boolean }): Promise<boolean> {
     return new Promise((resolve) => {
       this.confirmState = {
@@ -258,6 +300,7 @@ class UI {
       this.iconPicker ||
       this.filePicker ||
       this.tagPicker ||
+      this.datePicker ||
       this.capture ||
       this.confirmState ||
       this.assignmentSheet ||

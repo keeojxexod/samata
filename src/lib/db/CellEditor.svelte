@@ -22,7 +22,7 @@
   import { store } from '../store.svelte';
   import { ui } from '../ui.svelte';
   import { t } from '../i18n';
-  import type { CellValue, DateValue, DbRow, Property } from '../types';
+  import { TASKS_DB_ID, type CellValue, type DateValue, type DbRow, type Property } from '../types';
 
   let {
     dbId,
@@ -58,7 +58,10 @@
   // --------------------------------------------------------- text and numbers
 
   function rawText(): string {
-    if (prop.type === 'title') return store.byId.get(row.id)?.title ?? '';
+    if (prop.type === 'title') {
+      if (dbId === TASKS_DB_ID) return typeof row.cells.title === 'string' ? row.cells.title : '';
+      return store.byId.get(row.id)?.title ?? '';
+    }
     const v = row.cells[prop.id];
     if (prop.type === 'number') return typeof v === 'number' ? String(v) : '';
     return typeof v === 'string' ? v : '';
@@ -162,7 +165,7 @@
   ></textarea>
 {:else if ['select', 'multiSelect', 'status'].includes(prop.type)}
   <Popover {anchor} {width} onclose={() => onclose(null)} label={prop.name}>
-    <OptionPicker {dbId} {prop} value={current as string | string[] | null} query={initial ?? ''} onchange={(v) => set(v)} onclose={() => onclose(null)} />
+    <OptionPicker {dbId} {prop} value={current as string | string[] | null} query={initial ?? ''} allowCreate={dbId !== TASKS_DB_ID} onchange={(v) => set(v)} onclose={() => onclose(null)} />
   </Popover>
 {:else if prop.type === 'date'}
   <Popover {anchor} {width} onclose={() => onclose(null)} label={prop.name}>

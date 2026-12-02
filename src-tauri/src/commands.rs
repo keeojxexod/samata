@@ -66,6 +66,16 @@ pub fn create_page(
 }
 
 #[tauri::command(async)]
+pub fn ensure_daily_page(
+    db: State<Db>,
+    date: String,
+    content: Option<String>,
+    text: Option<String>,
+) -> Result<PageMeta> {
+    db.ensure_daily_page(&date, content.as_deref(), text.as_deref())
+}
+
+#[tauri::command(async)]
 pub fn update_page(db: State<Db>, id: String, patch: PagePatch) -> Result<i64> {
     db.update_page(&id, patch)
 }
@@ -318,8 +328,43 @@ pub fn list_todos(db: State<Db>) -> Result<Vec<Todo>> {
 }
 
 #[tauri::command(async)]
+pub fn list_inline_tasks(db: State<Db>) -> Result<Vec<crate::organize::InlineTask>> {
+    db.list_inline_tasks()
+}
+
+#[tauri::command(async)]
+pub fn list_reminders_for_date(
+    db: State<Db>,
+    date: String,
+    missed_from: Option<String>,
+) -> Result<Vec<crate::organize::ReminderBlock>> {
+    db.list_reminders_for_date(&date, missed_from.as_deref())
+}
+
+#[tauri::command(async)]
+pub fn list_reminders_in_range(
+    db: State<Db>,
+    from: String,
+    to: String,
+) -> Result<Vec<crate::organize::ReminderOccurrence>> {
+    db.list_reminders_in_range(&from, &to)
+}
+
+#[tauri::command(async)]
 pub fn set_todo(db: State<Db>, page_id: String, index: usize, key: String, checked: bool) -> Result<i64> {
     db.set_todo(&page_id, index, &key, checked)
+}
+
+#[tauri::command(async)]
+pub fn update_inline_task(
+    db: State<Db>,
+    page_id: String,
+    index: usize,
+    task_id: Option<String>,
+    status: Option<String>,
+    text: Option<String>,
+) -> Result<crate::organize::UpdateInlineTask> {
+    db.update_inline_task(&page_id, index, task_id.as_deref(), status.as_deref(), text.as_deref())
 }
 
 /// Sets the system-wide Quick Capture shortcut ("CmdOrCtrl+Shift+Space"),
@@ -362,9 +407,27 @@ pub fn set_occurrence_page(db: State<Db>, event_id: String, date: String, page_i
 }
 
 /// Replaces the upcoming reminders (the UI resends them whenever things change).
+/// On `startup`, un-fired reminders that expired while the app was closed emit one
+/// summary notification and are persisted as fired so they do not re-trigger.
 #[tauri::command]
-pub fn set_reminders(reminders: State<Reminders>, list: Vec<Reminder>) {
-    reminders.set(list);
+pub fn set_reminders(
+    app: AppHandle,
+    db: State<Db>,
+    reminders: State<Reminders>,
+    list: Vec<Reminder>,
+    startup: Option<bool>,
+    missed_title: Option<String>,
+    missed_body: Option<String>,
+) {
+    let now = crate::db::now();
+    let missed = reminders.apply_list(list, now, startup.unwrap_or(false));
+    if !missed.is_empty() {
+        let _ = db.mark_reminders_fired(&missed, now);
+        if let (Some(title), Some(body)) = (missed_title, missed_body) {
+            let formatted = body.replace("{count}", &missed.len().to_string());
+            crate::reminders::send_notification(&app, &title, &formatted);
+        }
+    }
 }
 
 // ------------------------------------------------------------ trash (items)
@@ -453,12 +516,8 @@ pub fn export_reveal(app: AppHandle, export: State<Export>) -> Result<()> {
 /// An empty body leaves out the second line.
 #[tauri::command(async)]
 pub fn notify(app: AppHandle, title: String, body: String) -> Result<()> {
-    use tauri_plugin_notification::NotificationExt;
-    let mut note = app.notification().builder().title(title);
-    if !body.is_empty() {
-        note = note.body(body);
-    }
-    note.show().map_err(|e| Error(e.to_string()))
+    crate::reminders::send_notification(&app, &title, &body);
+    Ok(())
 }
 
 // ----------------------------------------------------------------- databases
@@ -681,6 +740,45 @@ pub fn sync_now(app: AppHandle, db: State<Db>, full: Option<bool>) -> Result<Syn
         let _ = app.emit("td-sync-applied", ());
     }
     Ok(status)
+}
+
+#[tauri::command]
+pub fn set_tray_settings(
+    app: AppHandle,
+    close_to_tray: bool,
+    open_label: Option<String>,
+    quit_label: Option<String>,
+) {
+    crate::tray::set_close_to_tray(close_to_tray);
+    if let (Some(open), Some(quit)) = (open_label.as_deref(), quit_label.as_deref()) {
+        crate::tray::update_labels(&app, open, quit);
+    }
+}
+
+#[tauri::command]
+pub fn show_from_tray(app: AppHandle) {
+    crate::tray::show_main_window(&app);
+}
+
+#[tauri::command]
+pub async fn check_update(app: AppHandle) -> std::result::Result<Option<crate::updates::UpdateInfo>, String> {
+    crate::updates::check_update(app).await
+}
+
+#[tauri::command]
+pub async fn download_update(
+    app: AppHandle,
+    version: String,
+    url: String,
+    asset_name: String,
+    size: Option<u64>,
+) -> std::result::Result<String, String> {
+    crate::updates::download_update(app, version, url, asset_name, size).await
+}
+
+#[tauri::command]
+pub fn install_downloaded_update(app: AppHandle, path: String) -> std::result::Result<(), String> {
+    crate::updates::install_downloaded_update(&app, &path)
 }
 
 #[cfg(test)]

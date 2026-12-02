@@ -119,6 +119,100 @@ export function relativeDay(iso: string, today = todayISO()): string {
   return formatDate(iso);
 }
 
+/** Human-readable title for a daily note (`YYYY-MM-DD`): "Today", "Yesterday", "Tomorrow", "2 декабря", "30 апреля 2025". */
+export function formatDailyTitle(iso: string, today = todayISO()): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const n = diffDays(today, iso);
+  if (n === 0) return t('common.today');
+  if (n === 1) return t('common.tomorrow');
+  if (n === -1) return t('common.yesterday');
+  const d = parseDate(iso);
+  const sameYear = iso.slice(0, 4) === today.slice(0, 4);
+  const raw = fmt.date(
+    d,
+    sameYear ? { month: 'long', day: 'numeric' } : { month: 'long', day: 'numeric', year: 'numeric' },
+  );
+  return raw.replace(/\s*г\.?$/i, '');
+}
+
+/** Display title for any page: daily notes show human-friendly dates instead of raw YYYY-MM-DD. */
+export function pageDisplayTitle(
+  page: { kind?: string; title?: string } | null | undefined,
+  today = todayISO(),
+): string {
+  if (!page) return '';
+  if (page.kind === 'daily' && page.title) return formatDailyTitle(page.title, today);
+  return page.title ?? '';
+}
+
+/** Matches either the stored YYYY-MM-DD key or any human-readable localized date form. */
+export function matchesDailySearch(iso: string, query: string, today = todayISO()): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  if (iso.toLowerCase().includes(q)) return true;
+  const human = formatDailyTitle(iso, today).toLowerCase();
+  if (human.includes(q)) return true;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+    const full = fmt.date(parseDate(iso), { month: 'long', day: 'numeric', year: 'numeric' }).toLowerCase();
+    if (full.includes(q)) return true;
+  }
+  return false;
+}
+
+/** Inline reminder label: "11:45" today, "Tomorrow, 11:45", "15 июня, 09:00", "30 апреля 2025, 14:00". */
+export function formatReminderAt(at: string, today = todayISO()): string {
+  const date = at.slice(0, 10);
+  const time = at.slice(11, 16);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return at;
+  if (date === today) return time || t('common.today');
+  const dayLabel = formatDailyTitle(date, today);
+  return time ? `${dayLabel}, ${time}` : dayLabel;
+}
+
+/** Next upcoming occurrence (`YYYY-MM-DDTHH:MM`) for a repeating reminder, or null when finished. */
+export function nextReminderOccurrence(
+  at: string,
+  repeat: Repeat,
+  until: string | null | undefined,
+  today = todayISO(),
+  now = nowTime(),
+): string | null {
+  const startDate = at.slice(0, 10);
+  const time = at.slice(11, 16);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) return at;
+  if (repeat === 'none') {
+    if (startDate > today) return at;
+    if (startDate === today && (!time || time >= now)) return at;
+    return null;
+  }
+  const horizon = addDays(today, 370);
+  const occs = occurrences(
+    {
+      id: '',
+      title: '',
+      startDate,
+      endDate: startDate,
+      startTime: time || null,
+      endTime: null,
+      location: '',
+      courseId: null,
+      repeat,
+      repeatUntil: until || null,
+      exdates: [],
+      sourceUid: null,
+      deletedAt: null,
+      tags: [],
+    },
+    today,
+    horizon,
+  );
+  for (const occ of occs) {
+    const candidate = time ? `${occ.start}T${time}` : occ.start;
+    if (occ.start > today || !time || time >= now) return candidate;
+  }
+  return null;
+}
+
 /** A due date, with its time if it has one ("Tomorrow, 3:05 PM", "Friday", "Oct 20, 9:00 AM"). */
 export function formatDue(date: string | null, time: string | null, today = todayISO()): string {
   if (!date) return t('planner.dates.noDueDate');

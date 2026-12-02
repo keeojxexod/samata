@@ -123,8 +123,9 @@ function prefixLines(text: string, first: string, rest: string): string {
 }
 
 function listItem(item: JNode, marker: string, cx: Cx): string {
+  const pad = '  '.repeat(Math.max(0, Number(item.attrs?.indent ?? 0)));
   const body = (item.content ?? []).map((c) => block(c, cx)).join('\n');
-  return prefixLines(body, marker, ' '.repeat(marker.length));
+  return prefixLines(body, pad + marker, pad + ' '.repeat(marker.length));
 }
 
 function cellText(cell: JNode, cx: Cx): string {

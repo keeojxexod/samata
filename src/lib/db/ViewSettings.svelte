@@ -28,6 +28,8 @@
     { type: 'form', icon: 'form', hint: 'dbTable.layoutHint.form' },
   ];
 
+  const readOnly = $derived(databases.isReadOnly(dbId));
+  const shownLayouts = $derived(readOnly ? LAYOUTS.filter((l) => ['table', 'board', 'list'].includes(l.type)) : LAYOUTS);
   const allProps = $derived(databases.viewProps(dbId));
   const subs = $derived(databases.subItems(dbId));
   const templates = $derived(databases.templatesOf(dbId));
@@ -62,7 +64,7 @@
   <input class="pop-input name" value={view.name} oninput={(e) => databases.renameView(dbId, view.id, (e.currentTarget as HTMLInputElement).value)} aria-label={t('dbTable.view.name')} />
   <div class="pop-head">{t('dbTable.view.layout')}</div>
   <div class="layouts">
-    {#each LAYOUTS as l (l.type)}
+    {#each shownLayouts as l (l.type)}
       <button class="layout" class:on={view.type === l.type} onclick={() => void databases.changeViewType(dbId, view.id, l.type)} data-tip={t(l.hint)}>
         <Icon name={l.icon} size={18} />
         <span>{VIEW_NAMES[l.type]}</span>
@@ -108,7 +110,7 @@
     </div>
   {/if}
 
-  {#if view.type === 'table' || view.type === 'list'}
+  {#if !readOnly && (view.type === 'table' || view.type === 'list')}
     <div class="pop-row">
       <span class="label">{t('dbTable.view.subItems')}</span>
       {#if subs}

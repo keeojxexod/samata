@@ -160,5 +160,21 @@
     "@reservedName": "file name in an export for a page whose title Windows keeps for itself (CON, PRN, AUX…); {name} is that title. Avoid / \\ : * ? \" < > |",
     "missingImage": "[{alt}]",
     "@missingImage": "written in an exported Word document in place of a picture that couldn't be loaded; {alt} is the picture's description"
+  },
+  "daily": {
+    "activityTitle": "Pages on this day",
+    "activityCount": {
+      "one": "{count} page",
+      "other": "{count} pages"
+    },
+    "remindersTitle": "Reminders",
+    "remindersCount": {
+      "one": "{count} reminder",
+      "other": "{count} reminders"
+    },
+    "reminderFallback": "Reminder",
+    "created": "Created",
+    "edited": "Edited",
+    "emptyHint": "Plan your day, jot down quick thoughts…"
   }
 }

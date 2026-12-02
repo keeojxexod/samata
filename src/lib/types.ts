@@ -18,7 +18,7 @@ export interface PageMeta {
   updatedAt: number;
   deletedAt: number | null;
   tags: string[];
-  /** "database" for a database (its sub-pages are its rows), else "". */
+  /** "database" for a database (its sub-pages are its rows), "daily" for a daily note, else "". */
   kind: string;
   /** Optional TipTap inline JSON for rich page titles (plain `title` always stays in sync). */
   titleRich?: string;
@@ -274,6 +274,45 @@ export interface Todo {
   text: string;
   /** Raw content of the item; proves it hasn't changed when toggling. */
   key: string;
+}
+
+/** An inline task item inside a page's task list, indexed into the Tasks table. */
+export interface InlineTask {
+  id: string;
+  pageId: string;
+  index: number;
+  text: string;
+  status: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface UpdateInlineTaskResult {
+  updatedAt: number;
+  pageUpdatedAt: number;
+  text: string;
+  status: string;
+}
+
+export interface ReminderBlock {
+  pageId: string;
+  at: string;
+  sourceAt: string;
+  times: string[];
+  text: string;
+  kind: string;
+  status: string | null;
+  repeat: Repeat;
+  until: string | null;
+  isMissed: boolean;
+}
+
+export interface InlineReminderOccurrence {
+  key: string;
+  pageId: string;
+  at: string;
+  text: string;
+  repeat: Repeat;
 }
 
 export interface FileUsage {
@@ -567,4 +606,15 @@ export interface SyncStatus {
   pending: number;
   pulled: number;
   pushed: number;
+}
+
+export interface UpdateInfo {
+  version: string;
+  notes: string | null;
+  url: string;
+  assetName: string;
+  size: number | null;
+  publishedAt: string | null;
+  htmlUrl: string;
+  source: string;
 }

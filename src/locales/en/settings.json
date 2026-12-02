@@ -15,6 +15,16 @@
     "yourName": "Your name",
     "@yourName": "Settings → You: placeholder and accessible name of the field for the person's own name"
   },
+  "app": {
+    "title": "App & Updates",
+    "closeToTray": "Minimize to tray on close",
+    "closeToTrayHint": "Closing the window hides Samata to the system tray and frees memory for faster restore",
+    "autoUpdate": "Automatic updates",
+    "autoUpdateHint": "Automatically check for and download new versions from GitHub",
+    "updates": "Updates",
+    "versionLabel": "Current version: {version}",
+    "readyLabel": "Samata {version} is ready to install"
+  },
   "account": {
     "title": "Account",
     "@title": "Settings: heading of the section about the signed-in account",

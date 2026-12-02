@@ -29,7 +29,7 @@
     bottom: 24px;
     left: 50%;
     transform: translateX(-50%);
-    z-index: 110;
+    z-index: 80;
     display: flex;
     flex-direction: column;
     align-items: center;

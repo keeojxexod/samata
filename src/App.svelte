@@ -2,9 +2,11 @@
   import { paneSize } from "./lib/pane-size";
   import SplitDrop from "./lib/components/SplitDrop.svelte";
   import Logo from "./lib/components/Logo.svelte";
+  import LoadingSkeleton from "./lib/components/LoadingSkeleton.svelte";
+  import { refreshClock } from "./lib/clock.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { warnIfFolderMissing } from "./lib/data-folder";
   import { t } from "./lib/i18n";
   import { tabs } from "./lib/tabs.svelte";
@@ -49,6 +51,7 @@
   import Tooltip from "./lib/components/Tooltip.svelte";
   import FilePicker from "./lib/components/FilePicker.svelte";
   import TagPicker from "./lib/components/TagPicker.svelte";
+  import DatePickerPopover from "./lib/components/DatePickerPopover.svelte";
   import HomeView from "./lib/views/HomeView.svelte";
   import TagView from "./lib/views/TagView.svelte";
   import CaptureSheet from "./lib/sheets/CaptureSheet.svelte";
@@ -70,6 +73,8 @@
   let scroller = $state<HTMLDivElement>();
   let scrolled = $state(false);
   let restoringScroll = false;
+  let trayWaking = $state(false);
+  let trayWakeTimer: ReturnType<typeof setTimeout> | undefined;
 
   function onMainScroll() {
     scrolled = (scroller?.scrollTop ?? 0) > 2;
@@ -113,6 +118,13 @@
     });
   });
 
+  // Sync close-to-tray behavior and localized tray menu labels to Rust.
+  $effect(() => {
+    void api
+      .setTraySettings(prefs.closeToTray, t("app.tray.open"), t("app.tray.quit"))
+      .catch(() => {});
+  });
+
   /** What each app-wide shortcut does (the calendar's own are in its view). */
   const ACTIONS: Partial<Record<ShortcutId, () => void>> = {
     search: () => (ui.searchOpen = !ui.searchOpen),
@@ -145,7 +157,8 @@
     },
     goTasks: () => {
       resetSidebarNavToView("tasks");
-      void databases.ensureTasksDatabase();
+      window.dispatchEvent(new Event("td:flush"));
+      void store.flush().then(() => databases.refreshInlineTasks());
       store.go("tasks");
     },
     goFiles: () => {
@@ -239,16 +252,53 @@
   const currentKind = $derived(store.current?.kind);
   // Sharing a page (or stopping) reloads it: its editor works differently.
   const currentRoom = $derived(store.current?.sharedRoom ?? null);
+  let openDailyDraftDate: string | null = null;
+
+  const activePage = $derived.by((): Page | null => {
+    if (store.view === "daily" && store.dailyDate) {
+      const existing = store.dailyByDate.get(store.dailyDate);
+      if (!existing) return { ...store.draftDailyMeta(store.dailyDate), content: "" };
+      if (page && page.id === existing.id) return page;
+      if (openDailyDraftDate === store.dailyDate) return { ...existing, content: "" };
+      return null;
+    }
+    if (store.view === "page" && store.currentId) {
+      if (page && page.id === store.currentId) return page;
+      const m = store.byId.get(store.currentId);
+      if (m?.kind === "daily" && openDailyDraftDate === m.title) {
+        return { ...m, content: "" };
+      }
+    }
+    return null;
+  });
+
+  const activePageKey = $derived(
+    activePage
+      ? activePage.kind === "daily"
+        ? `daily:${activePage.title}`
+        : activePage.id
+      : null,
+  );
 
   // Load the full page (with content) whenever the selection changes.
   $effect(() => {
     const id = store.currentId;
+    const draftDate = store.view === "daily" ? store.dailyDate : null;
     void currentRoom;
     // A database shows its rows, not a body.
     if (!id || currentKind === "database") {
+      if (draftDate) openDailyDraftDate = draftDate;
+      else openDailyDraftDate = null;
       page = null;
       return;
     }
+    const nextMeta = untrack(() => store.byId.get(id));
+    if (nextMeta?.kind === "daily" && openDailyDraftDate === nextMeta.title) {
+      openDailyDraftDate = null;
+      page = { ...nextMeta, content: "" };
+      return;
+    }
+    openDailyDraftDate = null;
     let cancelled = false;
     restoringScroll = true;
     void (async () => {
@@ -283,6 +333,8 @@
     let unlistenClose: (() => void) | undefined;
     let unlistenCapture: (() => void) | undefined;
     let unlistenSync: (() => void) | undefined;
+    let unlistenTrayHide: (() => void) | undefined;
+    let unlistenTrayRestore: (() => void) | undefined;
     const onSyncApplied = async () => {
       if (!page || store.currentId !== page.id || store.saving) return;
       try {
@@ -300,34 +352,35 @@
     }, 60_000);
     window.addEventListener("td:sync-applied", onSyncApplied);
     window.addEventListener("focus", onFocusSync);
+
+    // Reveal the themed shell on the first painted frame instead of blocking
+    // behind database hydration, while LoadingSkeleton renders progress.
+    let shown = false;
+    const show = () => {
+      if (shown) return;
+      shown = true;
+      void win.show().then(() => win.setFocus());
+    };
+    requestAnimationFrame(show);
+    setTimeout(show, 60);
+
     void (async () => {
       try {
-        // Pages decide where to start, so the planner and files load alongside.
+        // Hydrate data asynchronously while the shell is already visible.
         await Promise.all([
+          store.load(),
           planner.load(),
+          databases.load(),
           library.load(),
           tags.load(),
-          databases.load(),
-          store.load(),
         ]);
-        void databases.ensureTasksDatabase();
         tabs.init();
         void warnIfFolderMissing();
         void sync.init();
       } catch (e) {
         ui.error(e);
       }
-      // Show the window only once the first frame is painted (no white flash),
-      // with a timer as a fallback in case frames are throttled while hidden.
-      let shown = false;
-      const show = () => {
-        if (shown) return;
-        shown = true;
-        void win.show().then(() => win.setFocus());
-      };
-      requestAnimationFrame(() => requestAnimationFrame(show));
-      setTimeout(show, 500);
-      // Minimizing hides and suspends the webview; save everything first.
+      // Minimizing or hiding suspends the webview; save everything first.
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "hidden") void flushAll();
       });
@@ -338,19 +391,40 @@
       unlistenSync = await listen("td-sync-applied", () => {
         void sync.applyRemoteUpdates();
       }).catch(() => undefined);
-      unlistenClose = await win.onCloseRequested(async () => {
+      unlistenTrayHide = await listen("td-tray-hidden", () => {
         window.dispatchEvent(new Event("td:flush"));
+        void flushAll();
+      }).catch(() => undefined);
+      unlistenTrayRestore = await listen("td-tray-restoring", () => {
+        refreshClock();
+        trayWaking = true;
+        clearTimeout(trayWakeTimer);
+        trayWakeTimer = setTimeout(() => {
+          trayWaking = false;
+        }, 320);
+        void sync.syncNow(true);
+      }).catch(() => undefined);
+      unlistenClose = await win.onCloseRequested(async (event) => {
+        window.dispatchEvent(new Event("td:flush"));
+        if (prefs.closeToTray) {
+          event.preventDefault();
+          void flushAll();
+          return;
+        }
         await flushAll();
         await sync.syncNow(true);
       });
     })();
     return () => {
       window.clearInterval(syncTimer);
+      clearTimeout(trayWakeTimer);
       window.removeEventListener("td:sync-applied", onSyncApplied);
       window.removeEventListener("focus", onFocusSync);
       unlistenClose?.();
       unlistenCapture?.();
       unlistenSync?.();
+      unlistenTrayHide?.();
+      unlistenTrayRestore?.();
     };
   });
 
@@ -489,6 +563,9 @@
       style:padding-right={makeRoom ? `${makeRoom}px` : null}
       bind:clientWidth={panesWidth}
     >
+      {#if !store.loaded || trayWaking}
+        <LoadingSkeleton waking />
+      {/if}
       <!-- Clicking or focusing a side marks it as the one in use (not an action). -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
@@ -502,32 +579,52 @@
         use:paneSize
         onscroll={onMainScroll}
       >
-        {#if store.view === "home"}
-          {#if planner.loaded && library.loaded}<HomeView />{/if}
+        {#if !store.loaded}
+          <LoadingSkeleton />
+        {:else if store.view === "home"}
+          {#if planner.loaded && library.loaded}
+            <HomeView />
+          {:else}
+            <LoadingSkeleton compact />
+          {/if}
         {:else if store.view === "tag" && store.tag}
           {#key store.tag}<TagView name={store.tag} />{/key}
         {:else if store.view === "calendar"}
-          {#if planner.loaded}<CalendarView />{/if}
+          {#if planner.loaded}
+            <CalendarView />
+          {:else}
+            <LoadingSkeleton compact />
+          {/if}
         {:else if store.view === "tasks" || (store.view === "page" && store.currentId === TASKS_DB_ID)}
           {#if databases.loaded}
-            {#key databases.tasksDbId}<DatabaseView id={databases.tasksDbId} />{/key}
+            <DatabaseView id={TASKS_DB_ID} />
           {:else}
-            {@const _ = void databases.ensureTasksDatabase()}
+            <LoadingSkeleton compact />
           {/if}
         {:else if store.view === "files"}
-          {#if library.loaded}<FilesView />{/if}
+          {#if library.loaded}
+            <FilesView />
+          {:else}
+            <LoadingSkeleton compact />
+          {/if}
         {:else if store.view === "entries"}
           {#if databases.loaded}
             <DatabaseView id={ALL_PAGES_DB_ID} />
+          {:else}
+            <LoadingSkeleton compact />
           {/if}
         {:else if store.view === "page" && store.current?.kind === "database"}
           {#if databases.loaded}
             {#key store.currentId}<DatabaseView id={store.current.id} />{/key}
+          {:else}
+            <LoadingSkeleton compact />
           {/if}
-        {:else if page && store.currentId === page.id}
-          {#key page.id}
-            <PageView {page} onstats={(w) => (words = w)} />
+        {:else if activePage}
+          {#key activePageKey}
+            <PageView page={activePage} onstats={(w) => (words = w)} />
           {/key}
+        {:else if store.currentId}
+          <LoadingSkeleton compact />
         {:else if store.loaded && !store.currentId}
           <div class="empty">
             <Logo size={48} class="empty-logo" />
@@ -617,6 +714,9 @@
 {/if}
 {#if ui.tagPicker}
   {#key ui.tagPicker}<TagPicker picker={ui.tagPicker} />{/key}
+{/if}
+{#if ui.datePicker}
+  {#key ui.datePicker}<DatePickerPopover picker={ui.datePicker} />{/key}
 {/if}
 {#if ui.capture}<CaptureSheet start={ui.capture.text} />{/if}
 {#if ui.filePicker}

@@ -56,7 +56,19 @@
     "addPage": "Añadir una página",
     "hideItem": "Ocultar de la barra lateral",
     "customize": "Personalizar barra lateral…",
+    "dailyCalendar": {
+      "title": "Mini calendario",
+      "today": "Hoy",
+      "month": "Mes",
+      "week": "Semana",
+      "previousMonth": "Mes anterior",
+      "nextMonth": "Mes siguiente",
+      "previousWeek": "Semana anterior",
+      "nextWeek": "Semana siguiente",
+      "hasNote": "Tiene nota diaria"
+    },
     "hidden": {
+      "dailyCalendar": "Mini calendario está oculto. Ajustes → Barra lateral lo muestra de nuevo.",
       "home": "Inicio está oculto. Ajustes → Barra lateral lo muestra de nuevo.",
       "assignments": "Tareas está oculto. Ajustes → Barra lateral lo muestra de nuevo.",
       "calendar": "Calendario está oculto. Ajustes → Barra lateral lo muestra de nuevo.",

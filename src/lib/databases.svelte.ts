@@ -11,6 +11,7 @@ import { untrack } from 'svelte';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { api } from './api';
 import { clock } from './clock.svelte';
+import { pageDisplayTitle } from './dates';
 import { colorVar } from './colors';
 import { library } from './library.svelte';
 import { planner } from './planner.svelte';
@@ -45,7 +46,7 @@ import {
   type ValueKind,
 } from './db/schema';
 import { guardCell, parse as parseRawCsv, stringify, unguardCell } from './db/csv';
-import { TEMPLATES, type Template } from './db/templates';
+import { TASK_STATUS_OPTIONS, TEMPLATES, type Template } from './db/templates';
 import type { JNode } from './markdown';
 import type {
   ActionValue,
@@ -59,6 +60,7 @@ import type {
   DbRow,
   DbView,
   FilterRule,
+  InlineTask,
   NewRow,
   PageMeta,
   Property,
@@ -89,7 +91,12 @@ export function createDefaultView(dbId: string): DbView {
     name: VIEW_NAMES.table,
     type: 'table',
     sortKey: 'a0',
-    config: dbId === ALL_PAGES_DB_ID ? { sorts: [{ prop: 'created', dir: 'desc' }], hidden: ['links', 'backlinks'] } : { hidden: ['created', 'edited'] },
+    config:
+      dbId === ALL_PAGES_DB_ID
+        ? { sorts: [{ prop: 'created', dir: 'desc' }], hidden: ['links', 'backlinks'] }
+        : dbId === TASKS_DB_ID
+          ? { sorts: [{ prop: 'created', dir: 'desc' }] }
+          : { hidden: ['created', 'edited'] },
   };
 }
 
@@ -373,18 +380,124 @@ class Databases {
     };
   });
 
-  /** Predefined default schema for the system "Tasks" database. */
+  /** Predefined system schema for the virtual "Tasks" database (reads inline taskItem checkboxes). */
   tasksDefaultSchema = $derived.by<DatabaseSchema>(() => {
-    const tpl = TEMPLATES.find((t) => t.key === 'tasks') ?? TEMPLATES[1];
+    let views: DbView[] = [
+      {
+        id: 'table',
+        name: t('database.templates.tasks.views.allTasks'),
+        type: 'table',
+        sortKey: 'a0',
+        config: { sorts: [{ prop: 'created', dir: 'desc' }] },
+      },
+      {
+        id: 'board',
+        name: VIEW_NAMES.board,
+        type: 'board',
+        sortKey: 'a1',
+        config: { group: 'status', shown: ['page'] },
+      },
+      {
+        id: 'list',
+        name: VIEW_NAMES.list,
+        type: 'list',
+        sortKey: 'a2',
+        config: { shown: ['status', 'page'] },
+      },
+    ];
+    try {
+      const raw = localStorage.getItem('samata:inline_tasks_views_v2');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length) {
+          const validPropIds = new Set(['title', 'status', 'page', 'created', 'edited']);
+          views = parsed
+            .filter((v: DbView) => v && ['table', 'board', 'list'].includes(v.type))
+            .map((v: DbView) => {
+              const c = { ...(v.config ?? {}) };
+              if (c.sorts) c.sorts = c.sorts.filter((s) => validPropIds.has(s.prop));
+              if (c.filters) c.filters = c.filters.filter((f) => validPropIds.has(f.prop));
+              if (c.hidden) c.hidden = c.hidden.filter((h) => validPropIds.has(h));
+              if (c.shown) c.shown = c.shown.filter((s) => validPropIds.has(s));
+              if (v.type === 'board' && (!c.group || !validPropIds.has(c.group))) c.group = 'status';
+              return { ...v, config: c };
+            });
+          if (!views.length) throw new Error('empty');
+        }
+      }
+    } catch { }
+
+    let properties: Property[] = [
+      { id: 'title', name: t('database.templates.tasks.props.title'), type: 'title', sortKey: 'a0', config: {} },
+      {
+        id: 'status',
+        name: t('database.templates.tasks.props.status'),
+        type: 'status',
+        sortKey: 'a1',
+        config: { options: TASK_STATUS_OPTIONS.map((o) => ({ ...o })) },
+      },
+      { id: 'page', name: t('common.page'), type: 'relation', sortKey: 'a2', config: { database: ALL_PAGES_DB_ID } },
+      { id: 'created', name: t('database.types.created'), type: 'created', sortKey: 'a3', config: {} },
+      { id: 'edited', name: t('database.types.edited'), type: 'edited', sortKey: 'a4', config: {} },
+    ];
+    try {
+      const rawProps = localStorage.getItem('samata:inline_tasks_properties_v2');
+      if (rawProps) {
+        const parsedProps = JSON.parse(rawProps);
+        if (Array.isArray(parsedProps) && parsedProps.length) {
+          const keyMap = new Map(parsedProps.map((p: any) => [p.id, p.sortKey]));
+          properties = properties.map((p) => {
+            const savedKey = keyMap.get(p.id);
+            return savedKey ? { ...p, sortKey: savedKey } : p;
+          });
+          properties.sort(byKey);
+        }
+      }
+    } catch { }
+
     return {
       id: TASKS_DB_ID,
       description: '',
       clock: '',
-      properties: tpl.properties,
-      views: tpl.views,
+      properties,
+      views,
       automations: [],
     };
   });
+
+  inlineTasks = $state.raw<InlineTask[]>([]);
+
+  #inlineTaskRows = $derived.by(() => {
+    void this.#order;
+    const byId = store.byId;
+    const rows: DbRow[] = [];
+    for (const task of this.inlineTasks) {
+      const page = byId.get(task.pageId);
+      if (!page || page.deletedAt) continue;
+      rows.push({
+        id: task.id,
+        dbId: TASKS_DB_ID,
+        sortKey: `${String(task.updatedAt).padStart(15, '0')}:${String(task.index).padStart(6, '0')}`,
+        number: 0,
+        cells: {
+          title: task.text,
+          status: task.status,
+          page: [task.pageId],
+        },
+      });
+    }
+    return rows;
+  });
+  #inlineTaskMap = $derived(new Map(this.inlineTasks.map((t) => [t.id, t])));
+
+  async refreshInlineTasks(): Promise<void> {
+    try {
+      this.inlineTasks = await api.listInlineTasks();
+      this.touch(TASKS_DB_ID);
+    } catch {
+      // Ignore if called before store/backend ready
+    }
+  }
 
   /** Live rows of all pages (the system "All entries" database). */
   #allPagesRows = $derived.by(() => {
@@ -393,7 +506,7 @@ class Databases {
     const rows: DbRow[] = [];
     for (const page of byId.values()) {
       if (page.deletedAt) continue;
-      if (page.id === ALL_PAGES_DB_ID) continue;
+      if (page.id === ALL_PAGES_DB_ID || page.id === TASKS_DB_ID || page.parentId === TASKS_DB_ID) continue;
       if (this.rows[page.id]?.template) continue;
       rows.push({
         id: page.id,
@@ -428,20 +541,41 @@ class Databases {
     return TASKS_DB_ID;
   }
 
-  /** Count of open (uncompleted) tasks in the Tasks database. */
+  /** Whether a database is read-only for structure/rows (system inline Tasks view). */
+  isReadOnly(dbId: string): boolean {
+    return dbId === TASKS_DB_ID;
+  }
+
+  /** Whether cells of property `p` in `dbId` can be edited in place. */
+  canEditProp(dbId: string, p: Property): boolean {
+    if (dbId === TASKS_DB_ID) return p.id === 'title' || p.id === 'status';
+    if (p.id === 'database' || p.id === 'favorite' || p.id === 'links' || p.id === 'backlinks') return false;
+    return !['created', 'edited', 'id', 'formula', 'rollup', 'button'].includes(p.type);
+  }
+
+  /** Looks up a live row across normal databases, All Pages, and Tasks. */
+  findRow(dbId: string, rowId: string): DbRow | undefined {
+    if (dbId === TASKS_DB_ID) return this.#inlineTaskRows.find((r) => r.id === rowId);
+    if (dbId === ALL_PAGES_DB_ID) return this.#allPagesMap.get(rowId);
+    return this.rows[rowId];
+  }
+
+  /** Page id to open for a row (parent page for inline tasks, else the row's own page). */
+  targetPageId(rowOrId: DbRow | string): string {
+    const id = typeof rowOrId === 'string' ? rowOrId : rowOrId.id;
+    return this.#inlineTaskMap.get(id)?.pageId ?? id;
+  }
+
+  /** Count of open (uncompleted) inline tasks across live pages. */
   get openTasksCount(): number {
-    const dbId = this.tasksDbId;
-    if (!dbId) return 0;
-    const rows = this.rowsOf(dbId);
-    const schema = this.schemas[dbId];
-    if (!schema) return rows.length;
-    const statusProp = schema.properties.find((p) => p.type === 'status' || p.id === 'status');
-    if (!statusProp) return rows.length;
-    return rows.filter((r) => {
-      const val = r.cells[statusProp.id];
-      const opt = option(statusProp, val);
-      return !opt || opt.group !== 'done';
-    }).length;
+    const byId = store.byId;
+    let count = 0;
+    for (const task of this.inlineTasks) {
+      const page = byId.get(task.pageId);
+      if (!page || page.deletedAt) continue;
+      if (task.status !== 'done' && task.status !== 'canceled') count++;
+    }
+    return count;
   }
 
   /** Live rows of each database, in their own order (templates apart). */
@@ -527,27 +661,34 @@ class Databases {
   #counts = $state.raw<Record<string, number>>({});
 
   async load() {
-    const [schemas, counts] = await Promise.all([api.listDatabases(), api.rowCounts()]);
+    const [schemas, counts, inlineTasks] = await Promise.all([
+      api.listDatabases(),
+      api.rowCounts(),
+      api.listInlineTasks().catch(() => [] as InlineTask[]),
+    ]);
     const next: Record<string, DatabaseSchema> = {};
-    for (const s of schemas) next[s.id] = sortSchema(s);
+    for (const s of schemas) {
+      if (s.id === ALL_PAGES_DB_ID || s.id === TASKS_DB_ID) continue;
+      next[s.id] = sortSchema(s);
+    }
     next[ALL_PAGES_DB_ID] = this.allPagesSchema;
-    next[TASKS_DB_ID] ??= this.tasksDefaultSchema;
+    next[TASKS_DB_ID] = this.tasksDefaultSchema;
     // Loading again (after pages were copied): rows already read are read
     // again, and swapped in at once, so open views don't blink.
-    const have = [...this.#have].filter((db) => next[db]);
-    const rows = have.length ? await api.listRows(have.filter((db) => db !== ALL_PAGES_DB_ID)) : [];
+    const have = [...this.#have].filter((db) => db !== ALL_PAGES_DB_ID && db !== TASKS_DB_ID && next[db]);
+    const rows = have.length ? await api.listRows(have) : [];
     this.schemas = next;
+    this.inlineTasks = inlineTasks;
     for (const id of Object.keys(next)) this.touch(id);
     this.#counts = counts;
     void this.loadLinks();
-    this.rows = Object.fromEntries(rows.map((r) => [r.id, r]));
-    have.push(ALL_PAGES_DB_ID);
+    this.rows = Object.fromEntries(rows.filter((r) => r.dbId !== TASKS_DB_ID).map((r) => [r.id, r]));
+    have.push(ALL_PAGES_DB_ID, TASKS_DB_ID);
     this.#have = new Set(have);
     this.#ready = Object.fromEntries(have.map((db) => [db, true] as const));
     await this.ensure(calendarDatabases(next));
     void this.loadLinks();
     this.loaded = true;
-    void this.ensureTasksDatabase();
     // The databases opened lately are read once start-up has settled, so
     // the one you use opens at once; the rest wait until they're shown.
     setTimeout(() => this.readRecent(), 1500);
@@ -582,6 +723,7 @@ class Databases {
   async release() {
     const keep = new Set<string>();
     keep.add(ALL_PAGES_DB_ID);
+    keep.add(TASKS_DB_ID);
     for (const db of [...this.#shown.keys(), ...calendarDatabases(this.schemas)]) for (const d of this.#reach(db)) keep.add(d);
     const drop = new Set([...this.#have].filter((db) => !keep.has(db) && !this.#loading.has(db)));
     if (!drop.size) return;
@@ -607,7 +749,7 @@ class Databases {
       const want = new Set<string>();
       for (const id of ids) if (this.schemas[id]) for (const db of this.#reach(id)) want.add(db);
       const waits = [...want].flatMap((db) => this.#loading.get(db) ?? []);
-      const missing = [...want].filter((db) => db !== ALL_PAGES_DB_ID && !this.#have.has(db) && !this.#loading.has(db));
+      const missing = [...want].filter((db) => db !== ALL_PAGES_DB_ID && db !== TASKS_DB_ID && !this.#have.has(db) && !this.#loading.has(db));
       if (missing.length) {
         // Small databases are read whole straight away. A big one first sends
         // the rows a first screen needs, so a plain view of it shows at once,
@@ -666,23 +808,30 @@ class Databases {
 
   /** Whether a database's rows (and those its relations reach) are here to show. */
   ready(dbId: string): boolean {
-    if (dbId === ALL_PAGES_DB_ID) return true;
+    if (dbId === ALL_PAGES_DB_ID || dbId === TASKS_DB_ID) return true;
     return [...this.#reach(dbId)].every((db) => this.#ready[db] || !this.schemas[db]);
   }
 
   /** How many live rows a database has, read or not. */
   rowCount(dbId: string): number {
     if (dbId === ALL_PAGES_DB_ID) return this.rowsOf(ALL_PAGES_DB_ID).length;
+    if (dbId === TASKS_DB_ID) return this.rowsOf(TASKS_DB_ID).length;
     return this.#ready[dbId] ? this.rowsOf(dbId).length : (this.#counts[dbId] ?? 0);
   }
 
   /** Rows again from storage (after pages were copied or restored). */
   async reloadRows() {
     await this.flush();
-    const ids = [...this.#have];
-    const [rows, counts] = await Promise.all([ids.length ? api.listRows(ids) : Promise.resolve([]), api.rowCounts()]);
-    this.rows = Object.fromEntries(rows.map((r) => [r.id, r]));
+    const ids = [...this.#have].filter((id) => id !== ALL_PAGES_DB_ID && id !== TASKS_DB_ID);
+    const [rows, counts, inlineTasks] = await Promise.all([
+      ids.length ? api.listRows(ids) : Promise.resolve([]),
+      api.rowCounts(),
+      api.listInlineTasks().catch(() => this.inlineTasks),
+    ]);
+    this.rows = Object.fromEntries(rows.filter((r) => r.dbId !== TASKS_DB_ID).map((r) => [r.id, r]));
+    this.inlineTasks = inlineTasks;
     this.#counts = counts;
+    this.touch(TASKS_DB_ID);
   }
 
   // ------------------------------------------------------------- lookups
@@ -703,6 +852,7 @@ class Databases {
 
   rowsOf(dbId: string): DbRow[] {
     if (dbId === ALL_PAGES_DB_ID) return this.#allPagesRows;
+    if (dbId === TASKS_DB_ID) return this.#inlineTaskRows;
     return this.byDb.get(dbId) ?? [];
   }
 
@@ -770,6 +920,8 @@ class Databases {
 
   title(rowOrId: DbRow | string): string {
     const id = typeof rowOrId === 'string' ? rowOrId : rowOrId.id;
+    const inline = this.#inlineTaskMap.get(id);
+    if (inline) return inline.text || t('common.untitled');
     return this.#page(id)?.title || t('common.untitled');
   }
 
@@ -782,6 +934,12 @@ class Databases {
   /** Makes the caller depend on a database's values. */
   #track(dbId: string) {
     if (!this.#quiet) void this.#version[dbId];
+  }
+
+  /** Timestamps for either a regular page row or a virtual inline task row. */
+  #rowTimestamps(row: DbRow): { createdAt: number; updatedAt: number } | undefined {
+    if (row.dbId === TASKS_DB_ID) return this.#inlineTaskMap.get(row.id);
+    return this.#page(row.id, true);
   }
 
   /**
@@ -839,6 +997,9 @@ class Databases {
         return store.byId.get(parentDbId)?.title || this.schemas[parentDbId]?.description || t('common.untitledDatabase');
       }
       const page = this.#page(row.id);
+      if (page?.kind === 'daily') {
+        return t('common.dailyNote');
+      }
       if (page?.kind === 'database' || this.isDatabase(row.id)) {
         return t('common.database');
       }
@@ -849,7 +1010,8 @@ class Databases {
     const c = row.cells[p.id];
     switch (p.type) {
       case 'title':
-        return page?.title ?? '';
+        if (row.dbId === TASKS_DB_ID) return typeof c === 'string' ? c : '';
+        return pageDisplayTitle(page, clock.today);
       case 'text':
       case 'url':
       case 'email':
@@ -877,10 +1039,14 @@ class Databases {
         return isDateValue(c) ? c : null;
       case 'checkbox':
         return c === true;
-      case 'created':
-        return page ? { start: stamp(page.createdAt) } : null;
-      case 'edited':
-        return page ? { start: stamp(page.updatedAt) } : null;
+      case 'created': {
+        const ts = this.#rowTimestamps(row)?.createdAt;
+        return ts ? { start: stamp(ts) } : null;
+      }
+      case 'edited': {
+        const ts = this.#rowTimestamps(row)?.updatedAt;
+        return ts ? { start: stamp(ts) } : null;
+      }
       case 'id':
         return row.number;
       case 'button':
@@ -931,9 +1097,9 @@ class Databases {
         if (p.id === 'favorite') return (v as boolean) ? t('common.yes') : t('common.no');
         return checkboxText(!!v);
       case 'created':
-        return formatTimestamp(this.#page(row.id, true)?.createdAt ?? 0);
+        return formatTimestamp(this.#rowTimestamps(row)?.createdAt ?? 0);
       case 'edited':
-        return formatTimestamp(this.#page(row.id, true)?.updatedAt ?? 0);
+        return formatTimestamp(this.#rowTimestamps(row)?.updatedAt ?? 0);
       case 'id':
         return p.config.prefix ? `${p.config.prefix}-${row.number}` : String(row.number);
       case 'button':
@@ -1031,9 +1197,9 @@ class Databases {
         return new FDate(new Date(y, m - 1, dd, h, mi).getTime(), !!time);
       }
       case 'created':
-        return new FDate(this.#page(row.id, true)?.createdAt ?? 0, true);
+        return new FDate(this.#rowTimestamps(row)?.createdAt ?? 0, true);
       case 'edited':
-        return new FDate(this.#page(row.id, true)?.updatedAt ?? 0, true);
+        return new FDate(this.#rowTimestamps(row)?.updatedAt ?? 0, true);
       case 'formula':
         return this.formula(row, q);
       case 'rollup':
@@ -1247,7 +1413,7 @@ class Databases {
     return (row) => {
       let hay = texts.get(row.id);
       if (hay === undefined) texts.set(row.id, (hay = others.map((p) => this.text(row, p)).join('\n').toLowerCase()));
-      return `${(this.#page(row.id)?.title ?? '').toLowerCase()}\n${hay}`;
+      return `${(row.dbId === TASKS_DB_ID ? (typeof row.cells.title === 'string' ? row.cells.title : '') : (this.#page(row.id)?.title ?? '')).toLowerCase()}\n${hay}`;
     };
   }
 
@@ -1362,7 +1528,10 @@ class Databases {
 
   /** The stored value behind a property (for undo). */
   raw(row: DbRow, p: Property): CellValue {
-    if (p.type === 'title') return this.#page(row.id)?.title ?? '';
+    if (p.type === 'title') {
+      if (row.dbId === TASKS_DB_ID) return typeof row.cells.title === 'string' ? row.cells.title : '';
+      return this.#page(row.id)?.title ?? '';
+    }
     if (p.type === 'tags') return [...(this.#page(row.id)?.tags ?? [])];
     if (p.id === 'favorite') return !!this.#page(row.id)?.favorite;
     if (p.id === 'database') return (this.get(row, p) as string) || null;
@@ -1384,7 +1553,7 @@ class Databases {
       later = fired.later;
     }
     const before: CellSet[] = changes.map((c) => ({ row: c.row, prop: c.prop, value: this.raw(c.row, c.prop) }));
-    for (const c of changes) this.#write(c.row, c.prop, c.value, true);
+    for (const c of changes) this.#write(c.row, c.prop, c.value, true, later);
     if (undo) {
       const after = changes.map((c) => ({ ...c }));
       this.#push({ label, undo: () => this.set(before, { undo: false }), redo: () => this.set(after, { undo: false }) });
@@ -1397,13 +1566,70 @@ class Databases {
   }
 
   setCell(dbId: string, rowId: string, propId: string, value: CellValue) {
-    const row = this.rows[rowId];
+    const row = this.findRow(dbId, rowId);
     const p = this.prop(dbId, propId);
     if (!row || !p) return;
     this.setOne(row, p, value);
   }
 
-  #write(row: DbRow, p: Property, value: CellValue, syncBack: boolean) {
+  async #persistInlineTask(task: InlineTask, status: string | null, text: string | null) {
+    const prefix = `${task.pageId}:`;
+    const rawId = task.id.startsWith(prefix) ? task.id.slice(prefix.length) : '';
+    const detail = {
+      pageId: task.pageId,
+      taskId: rawId || undefined,
+      index: task.index,
+      status: status ?? undefined,
+      text: text ?? undefined,
+      handled: false,
+    };
+    window.dispatchEvent(new CustomEvent('td:update-inline-task', { detail }));
+    try {
+      if (detail.handled) {
+        await store.flush();
+        await this.refreshInlineTasks();
+        return;
+      }
+      const res = await api.updateInlineTask(task.pageId, task.index, rawId || null, status, text);
+      if (store.byId.has(task.pageId)) store.editOne(task.pageId, { updatedAt: res.pageUpdatedAt });
+      await this.refreshInlineTasks();
+    } catch (e) {
+      ui.error(e);
+      await this.refreshInlineTasks();
+    }
+  }
+
+  #write(row: DbRow, p: Property, value: CellValue, syncBack: boolean, later?: (() => unknown)[]) {
+    if (row.dbId === TASKS_DB_ID) {
+      if (p.id !== 'title' && p.id !== 'status') return;
+      const task = this.#inlineTaskMap.get(row.id);
+      if (!task) return;
+      let nextStatus: string | null = null;
+      let nextText: string | null = null;
+      if (p.id === 'title') {
+        const cleaned = typeof value === 'string' ? value.replace(/\s*\n\s*/g, ' ').trim() : '';
+        if (!cleaned || cleaned === task.text) return;
+        nextText = cleaned;
+      } else {
+        const s = typeof value === 'string' && TASK_STATUS_OPTIONS.some((o) => o.id === value) ? value : 'todo';
+        if (s === task.status) return;
+        nextStatus = s;
+      }
+      const now = Date.now();
+      this.inlineTasks = this.inlineTasks.map((item) =>
+        item.id === task.id
+          ? {
+              ...item,
+              ...(nextText !== null ? { text: nextText } : {}),
+              ...(nextStatus !== null ? { status: nextStatus } : {}),
+              updatedAt: now,
+            }
+          : item,
+      );
+      this.touch(TASKS_DB_ID);
+      later?.push(() => this.#persistInlineTask(task, nextStatus, nextText));
+      return;
+    }
     if (p.id === 'favorite') {
       store.update(row.id, { favorite: !!value }, { immediate: true });
       return;
@@ -2082,10 +2308,12 @@ class Databases {
 
   #saveProp(dbId: string, p: Property, immediate = false) {
     if (!dbId) return;
-    if (dbId === ALL_PAGES_DB_ID) {
+    if (dbId === ALL_PAGES_DB_ID || dbId === TASKS_DB_ID) {
       try {
-        localStorage.setItem('samata:all_pages_properties', JSON.stringify(this.schemas[ALL_PAGES_DB_ID]?.properties ?? []));
+        const key = dbId === ALL_PAGES_DB_ID ? 'samata:all_pages_properties' : 'samata:inline_tasks_properties_v2';
+        localStorage.setItem(key, JSON.stringify(this.schemas[dbId]?.properties ?? []));
       } catch { }
+      return;
     }
     const key = `${dbId}/${p.id}`;
     clearTimeout(this.#propTimers.get(key));
@@ -2145,7 +2373,7 @@ class Databases {
     type: PropertyType,
     opts: { name?: string; after?: string; before?: string; config?: Property['config'] } = {},
   ): Promise<Property | null> {
-    if (dbId === ALL_PAGES_DB_ID) return null;
+    if (dbId === ALL_PAGES_DB_ID || dbId === TASKS_DB_ID) return null;
     const schema = this.schemas[dbId];
     if (!schema) return null;
     const list = schema.properties;
@@ -2318,10 +2546,12 @@ class Databases {
   #viewTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   #saveView(dbId: string, v: DbView, immediate = false) {
-    if (dbId === ALL_PAGES_DB_ID) {
+    if (dbId === ALL_PAGES_DB_ID || dbId === TASKS_DB_ID) {
       try {
-        localStorage.setItem('samata:all_pages_views', JSON.stringify(this.schemas[ALL_PAGES_DB_ID]?.views ?? []));
+        const key = dbId === ALL_PAGES_DB_ID ? 'samata:all_pages_views' : 'samata:inline_tasks_views_v2';
+        localStorage.setItem(key, JSON.stringify(this.schemas[dbId]?.views ?? []));
       } catch { }
+      return;
     }
     const key = `${dbId}/${v.id}`;
     clearTimeout(this.#viewTimers.get(key));
@@ -2474,9 +2704,10 @@ class Databases {
     const schema = this.schemas[dbId];
     if (!schema || schema.views.length < 2) return;
     schema.views = schema.views.filter((v) => v.id !== viewId);
-    if (dbId === ALL_PAGES_DB_ID) {
+    if (dbId === ALL_PAGES_DB_ID || dbId === TASKS_DB_ID) {
       try {
-        localStorage.setItem('samata:all_pages_views', JSON.stringify(schema.views));
+        const key = dbId === ALL_PAGES_DB_ID ? 'samata:all_pages_views' : 'samata:inline_tasks_views_v2';
+        localStorage.setItem(key, JSON.stringify(schema.views));
       } catch { }
       return;
     }
@@ -2501,7 +2732,7 @@ class Databases {
     const s = this.schemas[dbId];
     if (!s) return;
     s.description = text;
-    if (dbId === ALL_PAGES_DB_ID) return;
+    if (dbId === ALL_PAGES_DB_ID || dbId === TASKS_DB_ID) return;
     clearTimeout(this.#descTimer);
     this.#descTimer = setTimeout(() => api.updateDatabase(dbId, text).catch((e) => ui.error(e)), 400);
   }
@@ -2730,8 +2961,8 @@ class Databases {
       return v.end ? `${one(v.start)} → ${one(v.end)}` : one(v.start);
     }
     if (p.type === 'created' || p.type === 'edited') {
-      const page = store.byId.get(row.id);
-      return page ? stamp(p.type === 'created' ? page.createdAt : page.updatedAt).replace('T', ' ') : '';
+      const ts = this.#rowTimestamps(row);
+      return ts ? stamp(p.type === 'created' ? ts.createdAt : ts.updatedAt).replace('T', ' ') : '';
     }
     return this.text(row, p);
   }
@@ -2938,7 +3169,7 @@ if (typeof window !== 'undefined') {
   // Pages copied elsewhere (a row, or a whole database, duplicated from its
   // menu) bring their values and schema.
   window.addEventListener('td:pages-copied', () => void databases.flush().then(() => databases.load()).then(() => databases.loadLinks()));
-  // A row's page saved: its first image may have changed.
+  // A row's page saved: its first image or inline tasks may have changed.
   window.addEventListener('td:page-saved', (e) => {
     databases.clearContentMatches();
     const { id, content } = (e as CustomEvent<{ id: string; content: string }>).detail;
@@ -2947,13 +3178,16 @@ if (typeof window !== 'undefined') {
       row.cover = firstImage(content);
       databases.touch(row.dbId);
     }
+    void databases.refreshInlineTasks();
     void databases.loadLinks();
   });
   window.addEventListener('td:page-trashed', () => {
     databases.clearContentMatches();
+    void databases.refreshInlineTasks();
   });
   window.addEventListener('td:refresh-links', () => {
     databases.clearContentMatches();
+    void databases.refreshInlineTasks();
     void databases.loadLinks();
   });
 }

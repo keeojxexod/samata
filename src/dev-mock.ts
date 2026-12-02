@@ -4,13 +4,31 @@
  */
 
 import { mockConvertFileSrc, mockIPC, mockWindows } from '@tauri-apps/api/mocks';
-import type { Assignment, CalEvent, CardReview, CellValue, Course, DatabaseSchema, DbRow, FileMeta, OccurrencePage, PageMeta, Tag } from './lib/types';
+import type {
+  Assignment,
+  CalEvent,
+  CardReview,
+  CellValue,
+  Course,
+  DatabaseSchema,
+  DbRow,
+  FileMeta,
+  InlineReminderOccurrence,
+  OccurrencePage,
+  PageMeta,
+  Reminder,
+  ReminderBlock,
+  Repeat,
+  Tag,
+} from './lib/types';
+import { addDays, occurrences } from './lib/dates';
 import { TEMPLATES } from './lib/db/templates';
 import { prefs } from './lib/prefs.svelte';
 
 type Row = PageMeta & { content: string; text: string };
 
 const KEY = 'samata.devmock.v2';
+const FIRED_REMINDERS_KEY = 'samata.devmock.firedReminders.v1';
 // `?fresh` in the address: start like a new install (just the welcome page,
 // no sample courses, assignments or databases) to see the first run.
 // Marks the browser stand-in (see platform.ts).
@@ -535,39 +553,6 @@ if (!rows.some((r) => r.id === 'all-pages')) {
   });
 }
 
-if (!dbData.schemas['system-tasks']) {
-  const t = TEMPLATES.find((x) => x.key === 'tasks');
-  if (t) {
-    dbData.schemas['system-tasks'] = {
-      id: 'system-tasks',
-      description: t.description ?? '',
-      properties: clone(t.properties),
-      views: clone(t.views),
-      automations: [],
-      nextNumber: 1,
-    };
-  }
-}
-if (!rows.some((r) => r.id === 'system-tasks')) {
-  rows.push({
-    id: 'system-tasks',
-    parentId: null,
-    title: 'Задачи',
-    icon: 'icon:check-square',
-    position: -2,
-    favorite: 0,
-    fullWidth: true,
-    createdAt: 0,
-    updatedAt: 0,
-    deletedAt: null,
-    tags: [],
-    kind: 'database',
-    sharedRoom: null,
-    content: '',
-    text: '',
-  });
-}
-
 mockIPC((cmd, payload) => {
   const a = (payload ?? {}) as Record<string, any>;
   const find = (id: string) => {
@@ -666,6 +651,19 @@ mockIPC((cmd, payload) => {
         const r = make(a.parentId ?? null, a.title ?? '', a.icon ?? '');
         rows.push(r);
         place(r.id, r.parentId, a.index ?? null);
+        return meta(r);
+      }
+      case 'ensure_daily_page': {
+        const date = String(a.date ?? '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw 'Invalid daily note date';
+        const existing = rows.find((r) => r.kind === 'daily' && r.title === date && !r.deletedAt);
+        if (existing) return meta(existing);
+        const body = typeof a.content === 'string' ? a.content : '';
+        const r = make(null, date, `daily:${date.slice(8, 10)}`, body);
+        r.kind = 'daily';
+        r.text = typeof a.text === 'string' ? a.text : extractText(body);
+        rows.push(r);
+        place(r.id, null, null);
         return meta(r);
       }
       case 'update_page': {
@@ -872,6 +870,189 @@ mockIPC((cmd, payload) => {
         }
         return out;
       }
+      case 'list_inline_tasks': {
+        const out: { id: string; pageId: string; index: number; text: string; status: string; createdAt: number; updatedAt: number }[] = [];
+        for (const r of rows.filter((x) => !x.deletedAt && x.id !== 'system-tasks' && x.parentId !== 'system-tasks')) {
+          let doc: any;
+          try {
+            doc = JSON.parse(r.content);
+          } catch {
+            continue;
+          }
+          let index = 0;
+          walkTodos(doc, (item) => {
+            const checked = !!item.attrs?.checked;
+            const rawStatus = item.attrs?.status;
+            const status = ['backlog', 'todo', 'in_progress', 'waiting', 'done', 'canceled'].includes(rawStatus)
+              ? rawStatus
+              : checked
+                ? 'done'
+                : 'todo';
+            const text = itemText(item, true);
+            if (text) {
+              const taskId = item.attrs?.id;
+              const createdAt = item.attrs?.createdAt > 0 ? item.attrs.createdAt : r.createdAt;
+              const updatedAt = item.attrs?.updatedAt > 0 ? item.attrs.updatedAt : r.updatedAt;
+              out.push({
+                id: taskId ? `${r.id}:${taskId}` : `${r.id}:${index}`,
+                pageId: r.id,
+                index,
+                text,
+                status,
+                createdAt,
+                updatedAt,
+              });
+            }
+            index++;
+          });
+        }
+        return out.sort((a, b) => b.createdAt - a.createdAt || a.index - b.index);
+      }
+      case 'list_reminders_for_date': {
+        const date = String(a.date ?? '');
+        const missedFrom = typeof a.missedFrom === 'string' && a.missedFrom ? a.missedFrom : null;
+        const yesterday = date ? addDays(date, -1) : '';
+        const hasMissedWindow = !!(missedFrom && yesterday && missedFrom <= yesterday);
+        const normRepeat = (v: unknown): Repeat =>
+          v === 'daily' || v === 'weekly' || v === 'monthly' ? v : 'none';
+        const expand = (at: string, repeat: Repeat, until: string | null, from: string, to: string): string[] => {
+          const startDate = at.slice(0, 10);
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) return [];
+          return occurrences(
+            {
+              id: 'r',
+              title: '',
+              startDate,
+              endDate: startDate,
+              startTime: null,
+              endTime: null,
+              location: '',
+              courseId: null,
+              repeat,
+              repeatUntil: until,
+              exdates: [],
+              sourceUid: null,
+              deletedAt: null,
+              tags: [],
+            },
+            from,
+            to,
+          ).map((o) => o.start);
+        };
+        const out: ReminderBlock[] = [];
+        for (const r of rows.filter((x) => !x.deletedAt && x.content.includes('"reminder"'))) {
+          let doc: any;
+          try {
+            doc = JSON.parse(r.content);
+          } catch {
+            continue;
+          }
+          walkMockReminderBlocks(doc, r.id, rows, planner, (_blockKey, blockKind, taskStatus, text, chips) => {
+            const onDate: { occAt: string; chip: any }[] = [];
+            const missed: { occAt: string; chip: any }[] = [];
+            for (const chip of chips) {
+              const time = chip.at.slice(11, 16);
+              const fmtOcc = (d: string) => (time ? `${d}T${time}` : d);
+              if (expand(chip.at, chip.repeat, chip.until, date, date).length > 0) {
+                onDate.push({ occAt: fmtOcc(date), chip });
+              } else if (hasMissedWindow && missedFrom) {
+                const past = expand(chip.at, chip.repeat, chip.until, missedFrom, yesterday);
+                const picked = chip.repeat !== 'none' ? past.at(-1) : past[0];
+                if (picked) missed.push({ occAt: fmtOcc(picked), chip });
+              }
+            }
+            if (onDate.length) {
+              onDate.sort((x, y) => x.occAt.localeCompare(y.occAt));
+              const first = onDate[0].chip;
+              out.push({
+                pageId: r.id,
+                at: onDate[0].occAt,
+                sourceAt: first.at,
+                times: onDate.map((x) => x.occAt),
+                text,
+                kind: blockKind,
+                status: taskStatus,
+                repeat: first.repeat,
+                until: first.until,
+                isMissed: false,
+              });
+            }
+            if (missed.length) {
+              missed.sort((x, y) => y.occAt.localeCompare(x.occAt));
+              const first = missed[0].chip;
+              out.push({
+                pageId: r.id,
+                at: missed[0].occAt,
+                sourceAt: first.at,
+                times: missed.map((x) => x.occAt),
+                text,
+                kind: blockKind,
+                status: taskStatus,
+                repeat: first.repeat,
+                until: first.until,
+                isMissed: true,
+              });
+            }
+          });
+        }
+        return out.sort((x, y) => {
+          if (x.isMissed !== y.isMissed) return x.isMissed ? 1 : -1;
+          return x.isMissed ? y.at.localeCompare(x.at) : x.at.localeCompare(y.at);
+        });
+      }
+      case 'list_reminders_in_range': {
+        const from = String(a.from ?? '');
+        const to = String(a.to ?? '');
+        const out: InlineReminderOccurrence[] = [];
+        const expand = (at: string, repeat: Repeat, until: string | null): string[] => {
+          const startDate = at.slice(0, 10);
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) return [];
+          return occurrences(
+            {
+              id: 'r',
+              title: '',
+              startDate,
+              endDate: startDate,
+              startTime: null,
+              endTime: null,
+              location: '',
+              courseId: null,
+              repeat,
+              repeatUntil: until,
+              exdates: [],
+              sourceUid: null,
+              deletedAt: null,
+              tags: [],
+            },
+            from,
+            to,
+          ).map((o) => o.start);
+        };
+        for (const r of rows.filter((x) => !x.deletedAt && x.content.includes('"reminder"'))) {
+          let doc: any;
+          try {
+            doc = JSON.parse(r.content);
+          } catch {
+            continue;
+          }
+          walkMockReminderBlocks(doc, r.id, rows, planner, (blockKey, _kind, _status, text, chips) => {
+            chips.forEach((chip, idx) => {
+              const time = chip.at.slice(11, 16);
+              for (const d of expand(chip.at, chip.repeat, chip.until)) {
+                const occAt = time ? `${d}T${time}` : d;
+                out.push({
+                  key: `i:${r.id}:${blockKey}:${idx}:${occAt}`,
+                  pageId: r.id,
+                  at: occAt,
+                  text,
+                  repeat: chip.repeat,
+                });
+              }
+            });
+          });
+        }
+        return out.sort((x, y) => x.at.localeCompare(y.at));
+      }
       case 'list_todos': {
         const out: { pageId: string; index: number; text: string; key: string }[] = [];
         for (const r of rows.filter((x) => !x.deletedAt)) {
@@ -900,14 +1081,71 @@ mockIPC((cmd, payload) => {
         walkTodos(doc, (item) => {
           if (at === a.index && itemText(item, false) === a.key) {
             item.attrs.checked = a.checked;
+            item.attrs.status = a.checked ? 'done' : 'todo';
+            item.attrs.updatedAt = Date.now();
             found = true;
           }
           at++;
         });
         if (!found) throw 'That to-do changed. Refresh and try again.';
+        yjs.delete(a.pageId);
         r.content = JSON.stringify(doc);
         r.updatedAt = Date.now();
         return r.updatedAt;
+      }
+      case 'update_inline_task': {
+        const r = find(a.pageId);
+        let doc: any;
+        try {
+          doc = JSON.parse(r.content);
+        } catch {
+          throw "This page hasn't been opened yet";
+        }
+        const cleaned = typeof a.text === 'string' ? a.text.replace(/[\r\n]+/g, ' ').trim() : null;
+        if (cleaned !== null && !cleaned) throw 'Task title cannot be empty';
+        let at = 0;
+        let found = false;
+        let outText = '';
+        let outStatus = 'todo';
+        const ts = Date.now();
+        walkTodos(doc, (item) => {
+          if (found) {
+            at++;
+            return;
+          }
+          const itemId = String(item.attrs?.id ?? '');
+          const isMatch = itemId && a.taskId ? itemId === a.taskId : !itemId && at === a.index;
+          if (isMatch) {
+            item.attrs ??= {};
+            if (!item.attrs.createdAt) item.attrs.createdAt = r.createdAt;
+            item.attrs.updatedAt = ts;
+            if (typeof a.status === 'string') {
+              item.attrs.status = a.status;
+              item.attrs.checked = a.status === 'done' || a.status === 'canceled';
+            }
+            if (cleaned !== null) {
+              if (!Array.isArray(item.content) || !item.content.length) {
+                item.content = [{ type: 'paragraph', content: [] }];
+              }
+              item.content[0].content = [{ type: 'text', text: cleaned }];
+            }
+            outText = itemText(item, true);
+            const checked = !!item.attrs.checked;
+            const rawStatus = item.attrs.status;
+            outStatus = ['backlog', 'todo', 'in_progress', 'waiting', 'done', 'canceled'].includes(rawStatus)
+              ? rawStatus
+              : checked
+                ? 'done'
+                : 'todo';
+            found = true;
+          }
+          at++;
+        });
+        if (!found) throw 'That task changed. Refresh and try again.';
+        yjs.delete(a.pageId);
+        r.content = JSON.stringify(doc);
+        r.updatedAt = ts;
+        return { updatedAt: ts, pageUpdatedAt: ts, text: outText, status: outStatus };
       }
       case 'list_occurrence_pages':
         return planner.sessions.filter((s) => rows.some((r) => r.id === s.pageId) && planner.events.some((e) => e.id === s.eventId));
@@ -946,9 +1184,31 @@ mockIPC((cmd, payload) => {
       case 'export_pdf':
         window.print();
         return `Downloads/${a.title}.pdf`;
-      case 'set_reminders':
-        console.info('[dev] reminders', a.list);
+      case 'set_reminders': {
+        const list = (Array.isArray(a.list) ? a.list : []) as Reminder[];
+        const now = Date.now();
+        const graceMs = 5 * 60 * 1000;
+        let fired: Record<string, number> = {};
+        try {
+          fired = JSON.parse(localStorage.getItem(FIRED_REMINDERS_KEY) || '{}') || {};
+        } catch {
+          fired = {};
+        }
+        const cutoff = now - 30 * 24 * 60 * 60 * 1000;
+        for (const [k, ts] of Object.entries(fired)) {
+          if (typeof ts !== 'number' || ts < cutoff) delete fired[k];
+        }
+        if (a.startup) {
+          const missed = list.filter((r) => r.at <= now && now - r.at >= graceMs && !(r.key in fired));
+          if (missed.length) {
+            for (const r of missed) fired[r.key] = now;
+            localStorage.setItem(FIRED_REMINDERS_KEY, JSON.stringify(fired));
+            window.dispatchEvent(new CustomEvent('td:missed-reminders', { detail: { count: missed.length } }));
+          }
+        }
+        console.info('[dev] reminders', list);
         return null;
+      }
       case 'set_capture_shortcut':
         return null;
       case 'trash_item':
@@ -1050,6 +1310,15 @@ mockIPC((cmd, payload) => {
           pulled: 0,
           pushed: 0,
         };
+      case 'set_tray_settings':
+      case 'show_from_tray':
+        return;
+      case 'check_update':
+        return (window as any).__mockUpdate ?? null;
+      case 'download_update':
+        return '/tmp/Samata-mock-setup.exe';
+      case 'install_downloaded_update':
+        return;
       case 'set_page_shared': {
         const r = find(a.id);
         if (a.room && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(a.room)) throw "That isn't a session";
@@ -1141,3 +1410,72 @@ mockIPC((cmd, payload) => {
 }
 
 console.info('[dev] Using in-memory backend mock');
+
+function walkMockReminderBlocks(
+  doc: any,
+  pageId: string,
+  rows: Row[],
+  planner: { assignments: Assignment[]; events: CalEvent[]; files: FileMeta[] },
+  visit: (
+    blockKey: string,
+    blockKind: string,
+    taskStatus: string | null,
+    text: string,
+    chips: { at: string; repeat: Repeat; until: string | null }[],
+  ) => void,
+) {
+  const inlineText = (n: any): string => {
+    if (!n) return '';
+    if (n.type === 'text') return n.text ?? '';
+    if (n.type === 'hardBreak') return ' ';
+    if (n.type === 'inlineMath') return `$${n.attrs?.latex ?? ''}$`;
+    if (n.type === 'mention') {
+      const id = n.attrs?.id;
+      return (
+        rows.find((x) => x.id === id)?.title ||
+        planner.assignments.find((x) => x.id === id)?.title ||
+        planner.events.find((x) => x.id === id)?.title ||
+        planner.files.find((x) => x.id === id)?.name ||
+        'Untitled'
+      );
+    }
+    return (n.content ?? []).map(inlineText).join('');
+  };
+  let seq = 0;
+  const walk = (node: any, taskKey: string | null, taskStatus: string | null) => {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'taskItem') {
+      const checked = !!node.attrs?.checked;
+      const rawStatus = node.attrs?.status;
+      const status = ['backlog', 'todo', 'in_progress', 'waiting', 'done', 'canceled'].includes(rawStatus)
+        ? rawStatus
+        : checked
+          ? 'done'
+          : 'todo';
+      const tid = typeof node.attrs?.id === 'string' && node.attrs.id ? node.attrs.id : null;
+      const children = Array.isArray(node.content) ? node.content : [];
+      children.forEach((child: any, idx: number) =>
+        walk(child, idx === 0 ? tid : null, idx === 0 ? status : null),
+      );
+      return;
+    }
+    const children = Array.isArray(node.content) ? node.content : null;
+    if (!children) return;
+    const chips: { at: string; repeat: Repeat; until: string | null }[] = [];
+    for (const child of children) {
+      if (child?.type === 'reminder' && typeof child.attrs?.at === 'string' && child.attrs.at) {
+        const rawR = child.attrs?.repeat;
+        const repeat: Repeat = rawR === 'daily' || rawR === 'weekly' || rawR === 'monthly' ? rawR : 'none';
+        const until = typeof child.attrs?.until === 'string' && child.attrs.until ? child.attrs.until : null;
+        chips.push({ at: child.attrs.at, repeat, until });
+      }
+    }
+    if (chips.length) {
+      const blockKey = taskKey ?? String(seq++);
+      const text = inlineText(node).split(/\s+/).filter(Boolean).join(' ');
+      visit(blockKey, taskStatus ? 'taskItem' : (node.type ?? 'paragraph'), taskStatus, text, chips);
+    }
+    for (const child of children) walk(child, null, null);
+  };
+  walk(doc, null, null);
+}

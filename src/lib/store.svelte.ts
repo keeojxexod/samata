@@ -2,6 +2,7 @@
 
 import { untrack } from 'svelte';
 import { api } from './api';
+import { todayISO } from './dates';
 import { t } from './i18n';
 import { prefs } from './prefs.svelte';
 import { ui } from './ui.svelte';
@@ -10,9 +11,9 @@ import { ALL_PAGES_DB_ID, TASKS_DB_ID } from './types';
 
 const SAVE_DELAY = 400;
 
-/** What fills the main area: a page, a tag's items, or an app view. */
-export type View = 'page' | 'tag' | 'home' | 'calendar' | 'tasks' | 'files' | 'entries';
-export type AppView = Exclude<View, 'page' | 'tag'>;
+/** What fills the main area: a page, a daily draft, a tag's items, or an app view. */
+export type View = 'page' | 'tag' | 'daily' | 'home' | 'calendar' | 'tasks' | 'files' | 'entries';
+export type AppView = Exclude<View, 'page' | 'tag' | 'daily'>;
 export const VIEWS: AppView[] = ['home', 'calendar', 'tasks', 'files', 'entries'];
 
 /** A place in the app (one step of back/forward history). */
@@ -72,8 +73,10 @@ class Store {
   #index = new Map<string, number>();
   loaded = $state(false);
   view = $state<View>('page');
-  /** The open page; null while an app view is showing. */
+  /** The open page; null while an app view or unsaved daily draft is showing. */
   currentId = $state<string | null>(null);
+  /** Date (`YYYY-MM-DD`) when showing an unsaved daily-note draft (view "daily"). */
+  dailyDate = $state<string | null>(null);
   /** The tag whose items are showing (view "tag"). */
   tag = $state<string | null>(null);
   /** The course whose hub is showing (view "course"). */
@@ -104,8 +107,6 @@ class Store {
   }
 
   get tasksMeta(): PageMeta {
-    const existing = this.#map?.get(TASKS_DB_ID);
-    if (existing) return existing;
     return {
       id: TASKS_DB_ID,
       parentId: null,
@@ -179,7 +180,7 @@ class Store {
     this.pages = next;
     this.#map = new Map(next.map((p) => [p.id, p]));
     this.#map.set(ALL_PAGES_DB_ID, this.allPagesMeta);
-    if (!this.#map.has(TASKS_DB_ID)) this.#map.set(TASKS_DB_ID, this.tasksMeta);
+    this.#map.set(TASKS_DB_ID, this.tasksMeta);
     this.#index = new Map(next.map((p, i) => [p.id, i]));
     this.#ver++;
     this.#reloads++;
@@ -230,7 +231,7 @@ class Store {
     const map = new Map<string, PageMeta[]>();
     const databases = new Set(pages.filter((p) => p.kind === 'database').map((p) => p.id));
     for (const p of pages) {
-      if (p.deletedAt || p.kind === 'database' || (p.parentId && databases.has(p.parentId))) continue;
+      if (p.deletedAt || p.kind === 'database' || p.id === TASKS_DB_ID || p.parentId === TASKS_DB_ID || (p.parentId && databases.has(p.parentId))) continue;
       const key = p.parentId ?? '';
       let list = map.get(key);
       if (!list) map.set(key, (list = []));
@@ -248,6 +249,36 @@ class Store {
       .sort((a, b) => a.favorite - b.favorite)
       .map((p) => p.id);
   });
+
+  /** Live daily notes keyed by `YYYY-MM-DD`. */
+  dailyByDate = $derived.by(() => {
+    void this.#place;
+    const map = new Map<string, PageMeta>();
+    for (const p of untrack(() => this.pages)) {
+      if (!p.deletedAt && p.kind === 'daily' && p.title) map.set(p.title, p);
+    }
+    return map;
+  });
+
+  /** Synthetic metadata for a daily note date that hasn't been written to disk yet. */
+  draftDailyMeta(date: string): PageMeta {
+    return {
+      id: '',
+      parentId: null,
+      title: date,
+      icon: `daily:${date.slice(8, 10)}`,
+      position: 0,
+      favorite: 0,
+      fullWidth: false,
+      showBacklinks: true,
+      createdAt: 0,
+      updatedAt: 0,
+      deletedAt: null,
+      tags: [],
+      kind: 'daily',
+      sharedRoom: null,
+    };
+  }
 
   #trashIds = $derived.by(() => {
     void this.#place;
@@ -336,6 +367,14 @@ class Store {
     for (const id of Object.keys(prefs.expanded)) {
       if (!this.byId.has(id)) delete prefs.expanded[id];
     }
+    if (prefs.isFirstLaunch && !prefs.lastPageId && !prefs.tabs.length) {
+      this.openDaily(todayISO());
+      return;
+    }
+    if (prefs.lastView === 'daily') {
+      this.openDaily(todayISO());
+      return;
+    }
     const lastView = VIEWS.find((v) => v === prefs.lastView);
     if (lastView) {
       this.go(lastView);
@@ -413,6 +452,7 @@ class Store {
     this.view = 'page';
     this.tag = null;
     this.courseId = null;
+    this.dailyDate = null;
     this.currentId = id;
     prefs.lastPageId = id;
     prefs.lastView = 'page';
@@ -421,11 +461,29 @@ class Store {
     if (push) this.#push({ view: 'page', id });
   }
 
+  /** Opens a daily note for `date` (`YYYY-MM-DD`), or opens a draft until edited. */
+  openDaily(date: string, { push = true }: { push?: boolean } = {}) {
+    const existing = this.dailyByDate.get(date);
+    if (existing) {
+      this.open(existing.id, { push });
+      return;
+    }
+    if (this.view === 'daily' && this.dailyDate === date) return;
+    this.view = 'daily';
+    this.dailyDate = date;
+    this.currentId = null;
+    this.tag = null;
+    this.courseId = null;
+    prefs.lastView = 'daily';
+    if (push) this.#push({ view: 'daily', id: date });
+  }
+
   /** Shows Home, Calendar, Tasks, Files or All entries. */
   go(view: AppView, { push = true }: { push?: boolean } = {}) {
     if (this.view === view) return;
     this.view = view;
     this.currentId = null;
+    this.dailyDate = null;
     this.tag = null;
     this.courseId = null;
     prefs.lastView = view;
@@ -437,6 +495,7 @@ class Store {
     if (this.view === 'tag' && this.tag === name) return;
     this.view = 'tag';
     this.tag = name;
+    this.dailyDate = null;
     this.courseId = null;
     this.currentId = null;
     if (push) this.#push({ view: 'tag', id: name });
@@ -482,6 +541,7 @@ class Store {
   /** Whether a history entry can still be shown (its page wasn't deleted). */
   #usable(entry: Entry | undefined): entry is Entry {
     if (!entry) return false;
+    if (entry.view === 'daily') return Boolean(entry.id);
     if (entry.view !== 'page') return true;
     const p = entry.id ? this.byId.get(entry.id) : undefined;
     return !!p && !p.deletedAt;
@@ -489,14 +549,18 @@ class Store {
 
   /** Shows a history entry without adding to history. */
   #show(entry: Entry) {
-    if (entry.view === 'tag') this.openTag(entry.id ?? '', { push: false });
+    if (entry.view === 'daily') this.openDaily(entry.id ?? todayISO(), { push: false });
+    else if (entry.view === 'tag') this.openTag(entry.id ?? '', { push: false });
     else if (entry.view === 'page') this.open(entry.id ?? '', { push: false });
     else this.go(entry.view as AppView, { push: false });
   }
 
   /** The place showing now. */
   get place(): Entry {
-    return { view: this.view, id: this.view === 'page' ? this.currentId : this.view === 'tag' ? this.tag : null };
+    return {
+      view: this.view,
+      id: this.view === 'page' ? this.currentId : this.view === 'daily' ? this.dailyDate : this.view === 'tag' ? this.tag : null,
+    };
   }
 
   /** The active tab's history, to keep while another tab is showing. */
@@ -563,13 +627,59 @@ class Store {
   #pending = new Map<string, PagePatch>();
   #timer: ReturnType<typeof setTimeout> | undefined;
   #chain: Promise<void> = Promise.resolve();
+  #ensuringDaily = new Map<string, Promise<PageMeta | null>>();
+
+  /** Returns the live daily note for `date` or creates it in the store/DB. */
+  async ensureDaily(date: string, opts: { content?: string; text?: string } = {}): Promise<PageMeta | null> {
+    const existing = this.dailyByDate.get(date);
+    if (existing) return existing;
+    const inFlight = this.#ensuringDaily.get(date);
+    if (inFlight) return inFlight;
+    const p = (async () => {
+      try {
+        const meta = await api.ensureDailyPage(date, opts.content, opts.text);
+        this.adopt([meta]);
+        await this.refresh();
+        window.dispatchEvent(new CustomEvent('td:refresh-links'));
+        return meta;
+      } catch (e) {
+        ui.error(e);
+        return null;
+      } finally {
+        this.#ensuringDaily.delete(date);
+      }
+    })();
+    this.#ensuringDaily.set(date, p);
+    return p;
+  }
+
+  /** Converts an unsaved daily-note draft into a persisted page without remounting the editor. */
+  async promoteDailyDraft(date: string, content: string, text: string): Promise<PageMeta | null> {
+    const meta = await this.ensureDaily(date, { content, text });
+    if (!meta) return null;
+    if (this.view === 'daily' && this.dailyDate === date) {
+      this.currentId = meta.id;
+      this.dailyDate = null;
+      this.view = 'page';
+      prefs.lastPageId = meta.id;
+      prefs.lastView = 'page';
+      this.#history = this.#history.map((e) =>
+        e.view === 'daily' && e.id === date ? { view: 'page', id: meta.id } : e,
+      );
+    }
+    return meta;
+  }
 
   /** Updates a page locally right away and persists it shortly after. */
   update(id: string, patch: PagePatch, { immediate = false } = {}) {
+    if (!id) return;
     if (id === TASKS_DB_ID && patch.icon !== undefined) {
       delete patch.icon;
     }
     const page = this.byId.get(id);
+    if (patch.title !== undefined && patch.titleRich === undefined && page?.titleRich) {
+      patch = { ...patch, titleRich: '' };
+    }
     const fields = page ? localFields(page, patch) : null;
     const now = Date.now();
     if (fields) {
@@ -598,6 +708,7 @@ class Store {
           if (page && page.updatedAt !== updatedAt) this.editOne(id, { updatedAt });
           if (patch.content !== undefined) {
             window.dispatchEvent(new CustomEvent('td:page-saved', { detail: { id, content: patch.content } }));
+            window.dispatchEvent(new CustomEvent('td:reminders-changed'));
           }
         } catch (e) {
           // The page may have been deleted meanwhile; nothing to save then.

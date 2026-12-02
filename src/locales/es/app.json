@@ -25,7 +25,17 @@
     "browserOnly": "Las actualizaciones se buscan en la aplicación instalada.",
     "ready": "Samata {version} está listo para instalarse",
     "install": "Actualizar",
+    "installRestart": "Reiniciar y actualizar",
+    "downloading": "Descargando Samata {version}…",
     "upToDate": "Samata está actualizado."
+  },
+  "tray": {
+    "open": "Abrir Samata",
+    "quit": "Salir"
+  },
+  "loading": {
+    "starting": "Cargando espacio de trabajo…",
+    "waking": "Reactivando…"
   },
   "dataFolder": {
     "moving": "Moviendo tus notas…",

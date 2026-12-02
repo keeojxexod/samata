@@ -65,9 +65,10 @@
     id === ALL_PAGES_DB_ID
       ? store.allPagesMeta
       : id === TASKS_DB_ID
-        ? (store.byId.get(id) ?? store.tasksMeta)
+        ? store.tasksMeta
         : store.byId.get(id),
   );
+  const readOnly = $derived(databases.isReadOnly(id));
   const schema = $derived(databases.schemas[id] ?? (id === TASKS_DB_ID ? databases.tasksDefaultSchema : undefined));
   const views = $derived(
     embedded && customViews && customViews.length
@@ -96,6 +97,10 @@
   const isReady = $derived(ready && (hasLastResult || !isContentLoading));
   $effect(() => {
     if (!ready) void databases.ensure([id]);
+    if (id === TASKS_DB_ID) {
+      window.dispatchEvent(new Event("td:flush"));
+      void store.flush().then(() => databases.refreshInlineTasks());
+    }
   });
   $effect(() => databases.showing(id));
   // The last few opened full-size are read in the background next time.
@@ -393,7 +398,7 @@
   // ------------------------------------------------------------------ tabs
 
   function addViewMenu(e: MouseEvent) {
-    const types: { type: ViewType; icon: string; hint: Label }[] = [
+    const allTypes: { type: ViewType; icon: string; hint: Label }[] = [
       { type: "table", icon: "table", hint: "dbTable.layoutHint.table" },
       { type: "board", icon: "board", hint: "dbTable.addViewHint.board" },
       { type: "gallery", icon: "grid", hint: "dbTable.addViewHint.gallery" },
@@ -411,6 +416,7 @@
       },
       { type: "form", icon: "form", hint: "dbTable.layoutHint.form" },
     ];
+    const types = readOnly ? allTypes.filter((x) => ["table", "board", "list"].includes(x.type)) : allTypes;
     ui.openMenuAt(e.currentTarget as Element, [
       { header: t("dbTable.addView") },
       ...types.map((layout) => ({
@@ -528,7 +534,7 @@
   }
 
   function onWindowKeydown(e: KeyboardEvent) {
-    if (embedded || id === ALL_PAGES_DB_ID) return;
+    if (embedded || id === ALL_PAGES_DB_ID || id === TASKS_DB_ID) return;
     if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
     if (ui.hasOverlay()) return;
     const active = document.activeElement as HTMLElement | null;
@@ -604,7 +610,7 @@
           </button>
         </div>
 
-        {#if hideDetails && view.type !== "chart" && view.type !== "form"}
+        {#if !readOnly && hideDetails && view.type !== "chart" && view.type !== "form"}
           <div class="emb-new-group">
             <div class="new-group">
               <button class="btn small primary new" onclick={() => addRow()}
@@ -775,21 +781,23 @@
               <Icon name="sort" size={15} />
             </button>
           {/if}
-          <button
-            class="icon-btn"
-            class:active={activeRules > 0}
-            onclick={(e) =>
-              (panel = {
-                kind: "automations",
-                anchor: e.currentTarget as Element,
-              })}
-            aria-label={t("dbTable.toolbar.automations")}
-            data-tip={activeRules
-              ? t("dbTable.toolbar.automationsOn", { count: activeRules })
-              : t("dbTable.toolbar.automations")}
-          >
-            <Icon name="bolt" size={15} />
-          </button>
+          {#if !readOnly}
+            <button
+              class="icon-btn"
+              class:active={activeRules > 0}
+              onclick={(e) =>
+                (panel = {
+                  kind: "automations",
+                  anchor: e.currentTarget as Element,
+                })}
+              aria-label={t("dbTable.toolbar.automations")}
+              data-tip={activeRules
+                ? t("dbTable.toolbar.automationsOn", { count: activeRules })
+                : t("dbTable.toolbar.automations")}
+            >
+              <Icon name="bolt" size={15} />
+            </button>
+          {/if}
           <button
             class="icon-btn"
             bind:this={settingsBtn}
@@ -803,7 +811,7 @@
           >
             <Icon name="sliders" size={15} />
           </button>
-          {#if view.type !== "chart" && view.type !== "form"}
+          {#if !readOnly && view.type !== "chart" && view.type !== "form"}
             <div class="new-group">
               <button class="btn small primary new" onclick={() => addRow()}
                 ><Icon name="plus" size={14} stroke={2.2} />

@@ -13,7 +13,7 @@
   import { api } from '../api';
   import { calendar } from '../calendar.svelte';
   import { clock } from '../clock.svelte';
-  import { formatDate } from '../dates';
+  import { formatDate, formatDailyTitle, matchesDailySearch, pageDisplayTitle } from '../dates';
   import { rank } from '../editor/suggestion.svelte';
   import { KINDS, fileKind, library } from '../library.svelte';
   import { planner } from '../planner.svelte';
@@ -25,7 +25,7 @@
   import { searchText, t, tEn, type TextKey } from '../i18n';
   import { fmt } from '../i18n/format';
   import type { FileMeta, SearchHit } from '../types';
-  import { ALL_PAGES_DB_ID } from '../types';
+  import { ALL_PAGES_DB_ID, TASKS_DB_ID } from '../types';
   import { createDefaultView } from '../databases.svelte';
   import { PAGE_CONTENT_PROP } from '../db/query';
   import { shortId } from '../db/schema';
@@ -214,22 +214,65 @@
     const q = query.trim();
     const out: Row[] = [];
 
-    const pages = hits.map(
-      (hit): Row => ({
+    const pathOf = (id: string) =>
+      store
+        .ancestors(id)
+        .map((a) => pageDisplayTitle(a, clock.today) || t('common.untitled'))
+        .join(' / ');
+
+    const seenPageIds = new Set<string>();
+    const pages = hits.map((hit): Row => {
+      seenPageIds.add(hit.id);
+      const meta = store.byId.get(hit.id);
+      const sysIcon = hit.id === TASKS_DB_ID ? 'check-square' : hit.id === ALL_PAGES_DB_ID ? 'table' : undefined;
+      return {
         key: `p:${hit.id}`,
         group: q ? 'pages' : 'recent',
-        title: hit.title || t('common.untitled'),
-        emoji: hit.icon || undefined,
-        icon: hit.icon ? undefined : store.byId.get(hit.id)?.kind === 'database' ? 'database' : 'page',
+        title: (meta ? pageDisplayTitle(meta, clock.today) : hit.title) || t('common.untitled'),
+        emoji: sysIcon ? undefined : hit.icon || undefined,
+        icon: sysIcon ?? (hit.icon ? undefined : meta?.kind === 'database' ? 'database' : 'page'),
         path: pathOf(hit.id) || undefined,
         snippet: hit.snippet || undefined,
         meta: relativeTime(hit.updatedAt),
         run: () => store.open(hit.id),
         side: () => split.show(hit.id),
-      }),
-    );
+      };
+    });
+    if (q) {
+      for (const p of store.all) {
+        if (p.kind !== 'daily' || p.deletedAt || seenPageIds.has(p.id)) continue;
+        if (!matchesDailySearch(p.title, q, clock.today)) continue;
+        seenPageIds.add(p.id);
+        pages.unshift({
+          key: `p:${p.id}`,
+          group: 'pages',
+          title: pageDisplayTitle(p, clock.today),
+          emoji: p.icon || undefined,
+          icon: p.icon ? undefined : 'page',
+          path: p.title,
+          meta: relativeTime(p.updatedAt),
+          run: () => store.open(p.id),
+          side: () => split.show(p.id),
+        });
+      }
+    }
     if (!q) {
-      out.push(...pages.slice(0, 8));
+      const todayMeta = store.dailyByDate.get(clock.today);
+      const todayRow: Row = {
+        key: `daily:${clock.today}`,
+        group: 'recent',
+        title: formatDailyTitle(clock.today, clock.today),
+        emoji: todayMeta?.icon || `daily:${clock.today.slice(8, 10)}`,
+        path: clock.today,
+        meta: todayMeta ? relativeTime(todayMeta.updatedAt) : undefined,
+        run: () => store.openDaily(clock.today),
+        side: () => {
+          if (todayMeta) split.show(todayMeta.id);
+          else void store.ensureDaily(clock.today).then((m) => m && split.show(m.id));
+        },
+      };
+      const rest = pages.filter((r) => !todayMeta || r.key !== `p:${todayMeta.id}`).slice(0, 7);
+      out.push(todayRow, ...rest);
       return out;
     }
 

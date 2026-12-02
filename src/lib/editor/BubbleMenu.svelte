@@ -39,7 +39,7 @@
     gray: 'editor.bubble.highlightColor.gray',
   } as const satisfies Record<ColorKey, MessageKey>;
 
-  let { editor, inlineOnly = false }: { editor: Editor; inlineOnly?: boolean } = $props();
+  let { editor }: { editor: Editor } = $props();
 
   let el: HTMLDivElement;
   let linkInput = $state<HTMLInputElement>();
@@ -73,7 +73,6 @@
         editor,
         element: el,
         updateDelay: 120,
-        ...(inlineOnly ? { appendTo: () => document.body } : {}),
         shouldShow: ({ editor, state, from, to }) => {
           if (!editor.isEditable || from === to) return false;
           if (state.selection instanceof NodeSelection) return false;
@@ -115,9 +114,6 @@
           mode = 'format';
         }
         el.style.visibility = 'hidden';
-        if (!editor.isDestroyed && !editor.state.selection.empty) {
-          editor.commands.setTextSelection(editor.state.selection.from);
-        }
       }
     };
     window.addEventListener('scroll', onScroll, { capture: true, passive: true });
@@ -181,13 +177,11 @@
 
 <div class="bubble popover" class:tall={mode === 'color'} bind:this={el} style="visibility: hidden">
   {#if mode === 'format'}
-    {#if !inlineOnly && !editor.isActive('taskBlock')}
-      <button class="kind" onmousedown={keep} onclick={openTurnInto}>
-        <span>{kindLabel}</span>
-        <Icon name="chevron-down" size={12} stroke={2.2} />
-      </button>
-      <span class="sep"></span>
-    {/if}
+    <button class="kind" onmousedown={keep} onclick={openTurnInto}>
+      <span>{kindLabel}</span>
+      <Icon name="chevron-down" size={12} stroke={2.2} />
+    </button>
+    <span class="sep"></span>
     <button class="fmt" class:on={active.bold} onmousedown={keep} onclick={() => editor.chain().focus().toggleBold().run()} data-tip={t('editor.bubble.bold')} data-tip-key={comboLabel('Mod+KeyB')}><Icon name="bold" stroke={2.3} /></button>
     <button class="fmt" class:on={active.italic} onmousedown={keep} onclick={() => editor.chain().focus().toggleItalic().run()} data-tip={t('editor.bubble.italic')} data-tip-key={comboLabel('Mod+KeyI')}><Icon name="italic" stroke={2.1} /></button>
     <button class="fmt" class:on={active.underline} onmousedown={keep} onclick={() => editor.chain().focus().toggleUnderline().run()} data-tip={t('editor.bubble.underline')} data-tip-key={comboLabel('Mod+KeyU')}><Icon name="underline" stroke={2.1} /></button>

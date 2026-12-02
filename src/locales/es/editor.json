@@ -139,7 +139,18 @@
     },
     "date": {
       "title": "Fecha de hoy",
+      "description": "Crear la nota diaria de hoy e insertar un enlace",
       "keywords": "hoy ahora hora día fecha"
+    },
+    "insertDate": {
+      "title": "Insertar fecha",
+      "description": "Elegir una fecha e insertar enlace a su nota diaria",
+      "keywords": "fecha calendario día nota diaria enlace"
+    },
+    "reminder": {
+      "title": "Añadir recordatorio",
+      "description": "Elegir fecha y hora e insertar un recordatorio",
+      "keywords": "recordatorio recordar fecha hora alarma avisar"
     }
   },
   "blockMenu": {

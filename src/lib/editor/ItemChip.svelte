@@ -8,19 +8,16 @@
   import Icon from '../components/Icon.svelte';
   import StatusCheck from '../ui/StatusCheck.svelte';
   import { clock } from '../clock.svelte';
-  import { dueState, formatDate, formatDue } from '../dates';
+  import { dueState, formatDate, formatDue, pageDisplayTitle } from '../dates';
   import { t, type MessageKey } from '../i18n';
   import { fmt } from '../i18n/format';
   import { library } from '../library.svelte';
   import { planner } from '../planner.svelte';
   import { store } from '../store.svelte';
   import { tabs } from '../tabs.svelte';
-  import { databases } from '../databases.svelte';
-  import { option, options } from '../db/schema';
   import { colorVar } from '../colors';
-  import type { DateValue } from '../types';
+  import { ALL_PAGES_DB_ID, TASKS_DB_ID } from '../types';
   import FileTile from '../ui/FileTile.svelte';
-  import StatusIcon from '../ui/StatusIcon.svelte';
 
   type ChipKind = 'page' | 'assignment' | 'event' | 'file';
 
@@ -61,24 +58,6 @@
   const item = $derived(page ?? assignment ?? event ?? file);
   const missing = $derived(!item || !!item.deletedAt);
 
-  const isTask = $derived(kind === 'page' && !missing && !!databases.tasksDbId && page?.parentId === databases.tasksDbId);
-  const taskRow = $derived(isTask ? databases.rows[id] : undefined);
-  const taskSchema = $derived(isTask && databases.tasksDbId ? databases.schemas[databases.tasksDbId] : undefined);
-  const statusProp = $derived(taskSchema?.properties.find((p) => p.type === 'status' || p.id === 'status'));
-  const statusVal = $derived(taskRow && statusProp ? (databases.get(taskRow, statusProp) as string | undefined) : undefined);
-  const statusOption = $derived(statusProp ? option(statusProp, statusVal) : null);
-  const isTaskDone = $derived(statusOption ? statusOption.group === 'done' : false);
-  const dueProp = $derived(taskSchema?.properties.find((p) => p.type === 'date' || p.id === 'due'));
-  const taskDue = $derived(taskRow && dueProp ? (databases.get(taskRow, dueProp) as DateValue | undefined) : undefined);
-  const priorityProp = $derived(taskSchema?.properties.find((p) => p.id === 'priority'));
-  const priorityVal = $derived(taskRow && priorityProp ? (databases.get(taskRow, priorityProp) as string | undefined) : undefined);
-  const priorityOpt = $derived(priorityProp && priorityVal ? option(priorityProp, priorityVal) : null);
-
-  $effect(() => {
-    if (isTask && databases.tasksDbId) {
-      void databases.ensure([databases.tasksDbId]);
-    }
-  });
   // In the trash, it's deleted. Not here at all: someone else's (a page
   // written together links to the other person's pages) or gone for good.
   const title = $derived(
@@ -86,7 +65,7 @@
       ? t(NOT_HERE[kind] ?? NOT_HERE.page) // a kind from a newer version reads as a page
       : item.deletedAt
         ? t(DELETED[kind])
-        : (page?.title ?? assignment?.title ?? event?.title ?? file?.name) || t('common.untitled'),
+        : (page ? pageDisplayTitle(page, clock.today) : (assignment?.title ?? event?.title ?? file?.name)) || t('common.untitled'),
   );
   const urgency = $derived(assignment ? dueState(assignment, clock.today, clock.time) : 'none');
 
@@ -114,8 +93,6 @@
   class="chip {kind}"
   class:block
   class:missing
-  class:task={isTask}
-  class:done={isTaskDone}
   role="link"
   tabindex="-1"
   onclick={open}
@@ -139,54 +116,19 @@
         ontoggle={() => planner.toggleDone(id)}
       />
     </span>
-  {:else if isTask}
-    <button
-      type="button"
-      class="chip-task-check"
-      class:checked={isTaskDone}
-      onclick={(e) => {
-        e.stopPropagation();
-        if (!databases.tasksDbId || !statusProp) return;
-        const opts = options(statusProp);
-        if (isTaskDone) {
-          const todoOpt = opts.find((o) => o.group === 'todo') ?? opts[0];
-          if (todoOpt) databases.setCell(databases.tasksDbId, id, statusProp.id, todoOpt.id);
-        } else {
-          const doneOpt = opts.find((o) => o.group === 'done') ?? opts.find((o) => o.id === 'done') ?? opts[opts.length - 1];
-          if (doneOpt) databases.setCell(databases.tasksDbId, id, statusProp.id, doneOpt.id);
-        }
-      }}
-      aria-label={isTaskDone ? t('database.statusOptions.done') : t('database.statusOptions.todo')}
-    >
-      {#if isTaskDone}
-        <Icon name="check" size={10} />
-      {/if}
-    </button>
   {:else if file && !missing && block}
     <span class="chip-icon"><FileTile {file} size={22} thumb={false} /></span>
   {:else}
+    {@const sysIcon = page?.id === TASKS_DB_ID ? 'check-square' : page?.id === ALL_PAGES_DB_ID ? 'table' : null}
     <span class="chip-icon" style:color={event && !missing ? planner.eventColor(event) : undefined}>
-      {#if page?.icon && !missing}<span class="emoji"><PageIcon icon={page.icon} /></span>
-      {:else}<Icon name={kind === 'page' ? 'page' : kind === 'event' ? 'calendar' : kind === 'assignment' ? 'assignment' : 'file'} size={block ? 18 : 15} />{/if}
-    </span>
-  {/if}
-  <span class="chip-title" class:done={assignment?.status === 'done' || isTaskDone}>{title}</span>
+      {#if sysIcon && !missing}<Icon name={sysIcon} size={block ? 18 : 15} />
+      {:else if page?.icon && !missing}<span class="emoji"><PageIcon icon={page.icon} /></span>
+      {:else}<Icon name={kind === 'page' ? (page?.kind === 'database' ? 'database' : 'page') : kind === 'event' ? 'calendar' : kind === 'assignment' ? 'assignment' : 'file'} size={block ? 18 : 15} />{/if}
+    </span>{/if}<span class="chip-title" class:done={assignment?.status === 'done'}>{title}</span>
   {#if assignment && !missing && assignment.dueDate}
     <span class="chip-meta {urgency}">{formatDue(assignment.dueDate, assignment.dueTime, clock.today)}</span>
-  {:else if isTask && taskDue}
-    <span class="chip-meta">{formatDate(taskDue.start.slice(0, 10))}</span>
   {:else if event && !missing}
     <span class="chip-meta">{when(date ?? event.startDate, event.startTime)}</span>
-  {/if}
-  {#if isTask && statusOption && statusVal !== 'todo'}
-    <span class="chip-status" title={statusOption.name}>
-      <StatusIcon id={statusOption.id} group={statusOption.group} color={statusOption.color} size={13} />
-    </span>
-  {/if}
-  {#if isTask && priorityOpt}
-    <span class="chip-priority" style:color={colorVar(priorityOpt.color)} title={priorityOpt.name}>
-      <Icon name="flag" size={12} />
-    </span>
   {/if}
 </span>
 
@@ -194,91 +136,146 @@
   .chip {
     display: inline-flex;
     align-items: center;
-    gap: 0.35em;
+    gap: 0.34em;
     height: auto !important;
     min-height: 0 !important;
-    padding: 0.16em 0.5em;
+    padding: 0.1em 0.48em;
     margin: 0 2px 0 0;
     border-radius: 6px;
     color: var(--text);
-    font-family: inherit;
-    font-size: inherit;
-    font-weight: inherit;
-    letter-spacing: inherit;
-    line-height: 1.25;
-    vertical-align: middle;
+    font-family: var(--font-ui);
+    font-size: 0.91em;
+    font-weight: var(--fw-500);
+    letter-spacing: -0.005em;
+    line-height: 1.35;
+    vertical-align: 0.03em;
     white-space: nowrap;
     cursor: pointer;
     box-sizing: border-box;
-    transition: background-color var(--dur-fast) var(--ease);
+    transition:
+      background-color var(--dur-fast) var(--ease),
+      box-shadow var(--dur-fast) var(--ease),
+      color var(--dur-fast) var(--ease);
   }
   :global(.prose .page-mention:first-child) > .chip,
   :global(.prose :is(p, h1, h2, h3, li, blockquote, div) > .page-mention:first-child) > .chip,
   :global(.prose br + .page-mention) > .chip {
     margin-left: 0 !important;
   }
-  .chip.page {
-    background: color-mix(in srgb, var(--accent) 18%, transparent);
+  .chip.page:not(.block) {
+    display: inline;
+    padding: 0;
+    margin: 0 1px;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--accent);
+    font-family: inherit;
+    font-size: inherit;
+    font-weight: inherit;
+    letter-spacing: inherit;
+    line-height: inherit;
+    vertical-align: baseline;
   }
-  .chip.page:hover {
-    background: color-mix(in srgb, var(--accent) 26%, transparent);
+  .chip.page:not(.block) .chip-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1em;
+    height: 1em;
+    margin-right: 0.2em;
+    color: var(--accent);
+    vertical-align: -0.14em;
+  }
+  .chip.page:not(.block) .chip-title {
+    display: inline;
+    line-height: inherit;
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+    text-decoration-thickness: 1px;
+    text-decoration-color: color-mix(in srgb, var(--accent) 26%, transparent);
+    transition: text-decoration-color var(--dur-fast) var(--ease);
+  }
+  .chip.page:not(.block):hover .chip-title {
+    text-decoration-color: var(--accent);
+  }
+  .chip.page.missing:not(.block) {
+    color: var(--text-3);
+  }
+  .chip.page.missing:not(.block) .chip-icon {
+    color: var(--text-4);
   }
   .chip.task {
-    background: var(--bg-card, var(--fill));
-    border: 1px solid var(--border-subtle);
+    background: var(--fill);
+    box-shadow: inset 0 0 0 1px var(--hairline);
     border-radius: 6px;
-    padding: 0.15em 0.55em;
-    gap: 0.4em;
+    padding: 0.04em 0.45em;
+    gap: 0.36em;
     transition:
-      border-color var(--dur-fast) var(--ease),
+      box-shadow var(--dur-fast) var(--ease),
       background-color var(--dur-fast) var(--ease),
       opacity var(--dur-fast) var(--ease);
   }
   .chip.task:hover {
-    border-color: var(--border);
-    background: var(--fill);
+    box-shadow: inset 0 0 0 1px var(--separator-strong);
+    background: var(--fill-2);
   }
   .chip.task.done {
-    opacity: 0.72;
+    opacity: 0.68;
   }
   .chip-task-check {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    align-self: center;
     flex: none;
-    width: 14px;
-    height: 14px;
+    width: 0.88em;
+    height: 0.88em;
     border-radius: 50%;
-    border: 1.5px solid var(--text-4);
+    border: none;
+    box-shadow: inset 0 0 0 max(1.3px, 0.085em) var(--text-4);
     background: transparent;
     padding: 0;
-    color: var(--bg);
+    color: var(--on-accent);
     cursor: pointer;
     line-height: 1;
     transition:
-      border-color var(--dur-fast) var(--ease),
+      box-shadow var(--dur-fast) var(--ease),
       background-color var(--dur-fast) var(--ease);
   }
+  .chip-task-check :global(svg) {
+    width: 0.56em;
+    height: 0.56em;
+  }
   .chip-task-check:hover {
-    border-color: var(--accent);
+    box-shadow: inset 0 0 0 max(1.3px, 0.085em) var(--accent);
   }
   .chip-task-check.checked {
     background: var(--accent);
-    border-color: var(--accent);
+    box-shadow: none;
   }
   .chip-status,
   .chip-priority {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    align-self: center;
     flex: none;
     line-height: 1;
   }
+  .chip-status :global(svg),
+  .chip-priority :global(svg),
+  .chip-status :global(.status-glyph) {
+    width: 0.85em !important;
+    height: 0.85em !important;
+  }
   .status-dot,
   .priority-dot {
-    width: 7px;
-    height: 7px;
+    width: 0.44em;
+    height: 0.44em;
     border-radius: 50%;
+    corner-shape: round !important;
     background: var(--dot-color);
     box-shadow: 0 0 0 1px var(--dot-color);
     flex: none;
@@ -301,16 +298,17 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    align-self: center;
     width: 1em;
     height: 1em;
     flex: none;
     line-height: 1;
-    color: var(--text-2);
+    color: var(--text-3);
   }
   .chip-icon :global(svg.icon),
   .chip-icon :global(svg.page-glyph) {
-    width: 0.95em;
-    height: 0.95em;
+    width: 0.94em;
+    height: 0.94em;
   }
   .chip-icon :global(.tile) {
     width: 1.1em !important;
@@ -339,7 +337,7 @@
     font-size: inherit;
     font-weight: inherit;
     letter-spacing: inherit;
-    line-height: 1.25;
+    line-height: 1.35;
     white-space: normal;
     text-decoration: none;
     text-decoration-thickness: 1px;
@@ -392,6 +390,7 @@
     margin: 0 -8px;
     border-radius: var(--r-sm);
     background: none !important;
+    box-shadow: none !important;
     vertical-align: baseline;
   }
   .chip.block:hover {

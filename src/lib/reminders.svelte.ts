@@ -7,14 +7,19 @@
 
 import { api } from './api';
 import { clock } from './clock.svelte';
-import { addDays, formatTime, minutes, occurrences, parseDate } from './dates';
+import { addDays, formatDailyTitle, formatReminderAt, formatTime, minutes, occurrences, pageDisplayTitle, parseDate } from './dates';
 import { planner } from './planner.svelte';
 import { prefs, type RemindAssignments, type RemindEvents } from './prefs.svelte';
-import type { Assignment, CalEvent, Course, Reminder } from './types';
+import { store } from './store.svelte';
+import type { Assignment, CalEvent, Course, InlineReminderOccurrence, Reminder } from './types';
 import { t } from './i18n';
+import { ui } from './ui.svelte';
 
 /** How far ahead reminders are scheduled (the list is rebuilt daily). */
 const DAYS_AHEAD = 3;
+/** How far back to look on startup for notifications missed while the app was closed. */
+const MISSED_LOOKBACK_DAYS = 14;
+const GRACE_MS = 5 * 60_000;
 
 /** Local time of a date and "HH:MM", in ms since the epoch. */
 function at(date: string, time: string): number {
@@ -28,7 +33,12 @@ export function computeReminders(
   assignments: Assignment[],
   events: CalEvent[],
   courses: Map<string, Course>,
-  opts: { assignments: RemindAssignments; events: RemindEvents; today: string; now: number },
+  opts: {
+    assignments: RemindAssignments;
+    events: RemindEvents;
+    today: string;
+    now: number;
+  },
 ): Reminder[] {
   const { today, now } = opts;
   const last = addDays(today, DAYS_AHEAD);
@@ -89,18 +99,88 @@ export function computeReminders(
   return out.sort((x, y) => x.at - y.at);
 }
 
+function toInlineReminder(occ: InlineReminderOccurrence, today: string): Reminder | null {
+  const date = occ.at.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const time = occ.at.slice(11, 16) || '09:00';
+  const page = store.byId.get(occ.pageId);
+  const pageTitle = page ? pageDisplayTitle(page, today) : '';
+  const title = occ.text || pageTitle || t('planner.reminders.inlineFallback');
+  const when = formatReminderAt(occ.at, today);
+  const body = pageTitle && pageTitle !== title ? `${when} · ${pageTitle}` : when;
+  return {
+    key: occ.key,
+    at: at(date, time),
+    title,
+    body,
+  };
+}
+
 let timer: ReturnType<typeof setTimeout> | undefined;
+let rev = $state(0);
+let startupDone = false;
+
+if (typeof window !== 'undefined') {
+  const bump = () => {
+    rev++;
+  };
+  window.addEventListener('td:reminders-changed', bump);
+  window.addEventListener('td:refresh-links', bump);
+  window.addEventListener('td:sync-applied', bump);
+  window.addEventListener('td:missed-reminders', (e) => {
+    const count = Number((e as CustomEvent<{ count?: number }>).detail?.count ?? 0);
+    if (count > 0) {
+      ui.toast(
+        t('planner.reminders.missedBody', { count }),
+        { label: formatDailyTitle(clock.today, clock.today), run: () => store.openDaily(clock.today) },
+        7000,
+      );
+    }
+  });
+}
 
 $effect.root(() => {
   $effect(() => {
     if (!planner.loaded) return;
-    const list = computeReminders(planner.assignments, planner.events, planner.courseById, {
-      assignments: prefs.remindAssignments,
-      events: prefs.remindEvents,
-      today: clock.today,
-      now: Date.now(),
-    });
+    void rev;
+    const today = clock.today;
+    const assignments = planner.assignments;
+    const events = planner.events;
+    const courses = planner.courseById;
+    const remindAssignments = prefs.remindAssignments;
+    const remindEvents = prefs.remindEvents;
     clearTimeout(timer);
-    timer = setTimeout(() => void api.setReminders(list).catch(() => {}), 500);
+    timer = setTimeout(() => {
+      void (async () => {
+        const now = Date.now();
+        const isStartup = !startupDone;
+        const from = isStartup ? addDays(today, -MISSED_LOOKBACK_DAYS) : today;
+        const to = addDays(today, DAYS_AHEAD);
+        const plannerList = computeReminders(assignments, events, courses, {
+          assignments: remindAssignments,
+          events: remindEvents,
+          today,
+          now,
+        });
+        const inlineOccs = await api.listRemindersInRange(from, to).catch(() => []);
+        const inlineList = inlineOccs
+          .map((occ) => toInlineReminder(occ, today))
+          .filter((r): r is Reminder => !!r && (isStartup || r.at > now - GRACE_MS));
+        const combined = [...plannerList, ...inlineList].sort((a, b) => a.at - b.at);
+        startupDone = true;
+        await api
+          .setReminders(
+            combined,
+            isStartup
+              ? {
+                  startup: true,
+                  missedTitle: t('planner.reminders.missedTitle'),
+                  missedBody: t('planner.reminders.missedBody'),
+                }
+              : undefined,
+          )
+          .catch(() => {});
+      })();
+    }, 350);
   });
 });

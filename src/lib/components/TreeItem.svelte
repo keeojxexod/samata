@@ -58,6 +58,8 @@
   import { split } from '../split.svelte';
   import PageIcon from './PageIcon.svelte';
   import Icon from './Icon.svelte';
+  import { clock } from '../clock.svelte';
+  import { pageDisplayTitle } from '../dates';
   import { prefs } from '../prefs.svelte';
   import { store } from '../store.svelte';
   import { ui } from '../ui.svelte';
@@ -96,8 +98,9 @@
     drag.id = page.id;
     drag.from = undefined;
     e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', page.title || t('common.untitled'));
-    pageDragImage(e, page.title, page.icon);
+    const display = pageDisplayTitle(page, clock.today);
+    e.dataTransfer.setData('text/plain', display || t('common.untitled'));
+    pageDragImage(e, display, page.icon);
   }
 
   function onDragEnd() {
@@ -167,10 +170,10 @@
 >
   <span class="lead">
     <span class="glyph">
-      {#if page.icon}<span class="emoji"><PageIcon icon={page.icon} /></span>{:else}<Icon name={page.kind === 'database' ? 'database' : (page.parentId === databases.tasksDbId ? 'check-square' : 'page')} />{/if}
+      {#if page.icon}<span class="emoji"><PageIcon icon={page.icon} /></span>{:else}<Icon name={page.kind === 'database' ? 'database' : 'page'} />{/if}
     </span>
   </span>
-  <span class="title">{page.title || t('common.untitled')}</span>
+  <span class="title">{pageDisplayTitle(page, clock.today) || t('common.untitled')}</span>
   <span class="actions">
     <button
       class="act"

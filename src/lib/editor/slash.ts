@@ -13,7 +13,6 @@ import { insertFiles, insertImage, pickImageFile } from './images';
 import { rank, suggestionRenderer, slashPluginKey, shouldShowSuggestion, type MenuEntry } from './suggestion.svelte';
 import { iconText } from '../page-icon';
 import { searchText, t } from '../i18n';
-import { fmt } from '../i18n/format';
 
 const clear = (editor: Editor, range: Range) => editor.chain().focus().deleteRange(range);
 
@@ -198,23 +197,6 @@ const ITEMS: (MenuEntry & { group: SlashGroup })[] = [
     },
   },
   {
-    id: 'task',
-    group: 'planner',
-    title: t('editor.slash.task.title'),
-    description: t('editor.slash.task.description'),
-    icon: 'check-square',
-    keywords: searchText('editor.slash.task.title', 'editor.slash.task.keywords'),
-    run: async (e, r) => {
-      clear(e, r).run();
-      const dbId = await databases.ensureTasksDatabase();
-      if (!dbId || e.isDestroyed) return;
-      const row = await databases.addRow(dbId, { title: '', cells: { status: 'todo' } });
-      if (!row || e.isDestroyed) return;
-      e.chain().focus().insertContent([{ type: 'taskBlock', attrs: { id: row.id } }]).run();
-      ui.focusTaskId = row.id;
-    },
-  },
-  {
     id: 'event',
     group: 'planner',
     title: t('editor.slash.event.title'),
@@ -315,13 +297,83 @@ const ITEMS: (MenuEntry & { group: SlashGroup })[] = [
     id: 'date',
     group: 'inline',
     title: t('editor.slash.date.title'),
-    description: fmt.date(new Date(), { dateStyle: 'long' }),
-    icon: 'calendar',
+    description: t('editor.slash.date.description'),
+    icon: 'today',
     keywords: searchText('editor.slash.date.title', 'editor.slash.date.keywords'),
-    run: (e, r) =>
-      clear(e, r)
-        .insertContent(fmt.date(new Date(), { dateStyle: 'long' }) + ' ')
-        .run(),
+    run: (e, r) => {
+      clear(e, r).run();
+      void store.ensureDaily(clock.today).then((meta) => {
+        if (!meta || e.isDestroyed) return;
+        e.chain()
+          .focus()
+          .insertContent([{ type: 'mention', attrs: { id: meta.id, kind: 'page' } }, { type: 'text', text: ' ' }])
+          .run();
+      });
+    },
+  },
+  {
+    id: 'insert-date',
+    group: 'inline',
+    title: t('editor.slash.insertDate.title'),
+    description: t('editor.slash.insertDate.description'),
+    icon: 'calendar',
+    keywords: searchText('editor.slash.insertDate.title', 'editor.slash.insertDate.keywords'),
+    run: (e, r) => {
+      const anchor = caretRect(e);
+      clear(e, r).run();
+      ui.pickDate(
+        anchor,
+        (date) => {
+          void store.ensureDaily(date).then((meta) => {
+            if (!meta || e.isDestroyed) return;
+            e.chain()
+              .focus()
+              .insertContent([{ type: 'mention', attrs: { id: meta.id, kind: 'page' } }, { type: 'text', text: ' ' }])
+              .run();
+          });
+        },
+        clock.today,
+        {
+          onCancel: () => {
+            if (!e.isDestroyed) e.commands.focus();
+          },
+        },
+      );
+    },
+  },
+  {
+    id: 'reminder',
+    group: 'inline',
+    title: t('editor.slash.reminder.title'),
+    description: t('editor.slash.reminder.description'),
+    icon: 'bell',
+    keywords: searchText('editor.slash.reminder.title', 'editor.slash.reminder.keywords'),
+    run: (e, r) => {
+      const anchor = caretRect(e);
+      clear(e, r).run();
+      const insertReminder = (at: string, repeat: 'none' | 'daily' | 'weekly' | 'monthly' = 'none', until: string | null = null) => {
+        if (e.isDestroyed) return;
+        e.chain()
+          .focus()
+          .insertContent([
+            { type: 'reminder', attrs: { at, repeat, until: repeat === 'none' ? null : until } },
+            { type: 'text', text: ' ' },
+          ])
+          .run();
+      };
+      ui.pickDate(
+        anchor,
+        (at) => insertReminder(at),
+        clock.today,
+        {
+          withTime: true,
+          onPickReminder: ({ at, repeat, until }) => insertReminder(at, repeat, until),
+          onCancel: () => {
+            if (!e.isDestroyed) e.commands.focus();
+          },
+        },
+      );
+    },
   },
 ];
 
@@ -339,7 +391,7 @@ export const SlashCommand = Extension.create({
         shouldKeepDismissed: ({ match, dismissedRange }) => match.range.from === dismissedRange.from,
         allow: ({ state, range }) => {
           const $from = state.doc.resolve(range.from);
-          return $from.parent.type.name !== 'codeBlock' && $from.parent.type.name !== 'taskBlock' && !$from.parent.type.spec.code;
+          return $from.parent.type.name !== 'codeBlock' && !$from.parent.type.spec.code;
         },
         shouldShow: ({ editor, transaction, range }) =>
           shouldShowSuggestion(slashPluginKey, editor, transaction, range),
