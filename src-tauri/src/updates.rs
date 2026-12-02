@@ -166,7 +166,14 @@ fn pick_from_latest_json(json: &TauriLatestJson, current: &semver::Version) -> O
     None
 }
 
-fn asset_priority(name: &str) -> Option<u8> {
+fn is_installed_app() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|dir| dir.join("uninstall.exe").exists()))
+        .unwrap_or(false)
+}
+
+fn asset_priority(name: &str, prefer_portable: bool) -> Option<u8> {
     let lower = name.to_ascii_lowercase();
     if lower.ends_with(".sig") || lower.ends_with(".json") || lower.ends_with(".zip") {
         return None;
@@ -174,11 +181,22 @@ fn asset_priority(name: &str) -> Option<u8> {
     let arch_ok = target_arch_tokens().iter().any(|t| lower.contains(t));
     #[cfg(target_os = "windows")]
     {
-        if lower.ends_with("-setup.exe") {
-            return Some(if arch_ok { 0 } else { 2 });
+        let is_setup = lower.ends_with("-setup.exe") || lower.contains("setup");
+        if lower.ends_with(".exe") && !is_setup {
+            return Some(match (prefer_portable, arch_ok) {
+                (true, true) => 0,
+                (true, false) => 1,
+                (false, true) => 2,
+                (false, false) => 3,
+            });
         }
-        if lower.ends_with(".exe") {
-            return Some(if arch_ok { 1 } else { 3 });
+        if lower.ends_with("-setup.exe") || (lower.ends_with(".exe") && is_setup) {
+            return Some(match (prefer_portable, arch_ok) {
+                (false, true) => 0,
+                (false, false) => 1,
+                (true, true) => 2,
+                (true, false) => 3,
+            });
         }
         if lower.ends_with(".msi") {
             return Some(if arch_ok { 4 } else { 5 });
@@ -187,6 +205,7 @@ fn asset_priority(name: &str) -> Option<u8> {
     }
     #[cfg(target_os = "macos")]
     {
+        let _ = prefer_portable;
         if lower.ends_with(".dmg") {
             return Some(if arch_ok { 0 } else { 2 });
         }
@@ -194,6 +213,7 @@ fn asset_priority(name: &str) -> Option<u8> {
     }
     #[cfg(target_os = "linux")]
     {
+        let _ = prefer_portable;
         if lower.ends_with(".appimage") {
             return Some(if arch_ok { 0 } else { 2 });
         }
@@ -204,7 +224,11 @@ fn asset_priority(name: &str) -> Option<u8> {
     }
 }
 
-fn pick_from_github_release(rel: &GithubRelease, current: &semver::Version) -> Option<UpdateInfo> {
+fn pick_from_github_release(
+    rel: &GithubRelease,
+    current: &semver::Version,
+    prefer_portable: bool,
+) -> Option<UpdateInfo> {
     if rel.draft || rel.prerelease {
         return None;
     }
@@ -219,7 +243,7 @@ fn pick_from_github_release(rel: &GithubRelease, current: &semver::Version) -> O
             if !is_allowed_download_url(&a.browser_download_url) {
                 return None;
             }
-            asset_priority(&a.name).map(|prio| (prio, a))
+            asset_priority(&a.name, prefer_portable).map(|prio| (prio, a))
         })
         .min_by_key(|(prio, _)| *prio)
         .map(|(_, a)| a)?;
@@ -284,7 +308,8 @@ pub async fn check_update(app: AppHandle) -> Result<Option<UpdateInfo>, String> 
         .await
         .map_err(|e| format!("Invalid GitHub release payload: {e}"))?;
 
-    Ok(pick_from_github_release(&release, &current))
+    let prefer_portable = !is_installed_app();
+    Ok(pick_from_github_release(&release, &current, prefer_portable))
 }
 
 fn safe_asset_filename(name: &str) -> String {
@@ -415,27 +440,110 @@ pub fn install_downloaded_update(app: &AppHandle, path: &str) -> Result<(), Stri
         const CREATE_NO_WINDOW: u32 = 0x08000000;
 
         let current_exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let exe_dir = current_exe
+            .parent()
+            .ok_or_else(|| "Cannot resolve application directory".to_string())?;
+        let installed = exe_dir.join("uninstall.exe").exists();
         let pid = std::process::id().to_string();
+
+        let update_dir = std::env::temp_dir().join("samata-updates");
+        fs::create_dir_all(&update_dir)
+            .map_err(|e| format!("Cannot prepare update directory: {e}"))?;
+        let script_path = update_dir.join("apply-update.ps1");
+        let log_path = update_dir.join("update.log");
+
+        // Handle three Windows update modes reliably:
+        // 1) Standalone portable .exe -> wait for PID exit and atomically swap current_exe.
+        // 2) MSI installer -> run msiexec /i /passive /norestart.
+        // 3) NSIS *-setup.exe -> run /S /UPDATE (plus /D=<exeDir> unquoted via cmd when portable).
         let script = r#"
-$pidVal = [int]$env:SAMATA_UPD_PID
-$p = Get-Process -Id $pidVal -ErrorAction SilentlyContinue
-if ($p) { $p.WaitForExit(15000) | Out-Null }
-$inst = $env:SAMATA_UPD_FILE
-$exe = $env:SAMATA_UPD_EXE
-if ($inst -match '\.msi$') {
-    Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', $inst, '/passive', '/norestart') -Wait
-} else {
-    Start-Process -FilePath $inst -ArgumentList @('/S') -Wait
+$ErrorActionPreference = 'Stop'
+$log = $env:SAMATA_UPD_LOG
+function Write-Log([string]$msg) {
+    try { Add-Content -Path $log -Value ("[{0}] {1}" -f (Get-Date -Format "s"), $msg) -Encoding UTF8 } catch {}
 }
-if (Test-Path $exe) {
-    Start-Process -FilePath $exe
+try {
+    $pidVal = [int]$env:SAMATA_UPD_PID
+    $inst = $env:SAMATA_UPD_FILE
+    $exe = $env:SAMATA_UPD_EXE
+    $exeDir = $env:SAMATA_UPD_DIR
+    $installed = $env:SAMATA_UPD_INSTALLED -eq '1'
+    Write-Log "Starting update: pid=$pidVal inst=$inst exe=$exe installed=$installed"
+
+    $p = Get-Process -Id $pidVal -ErrorAction SilentlyContinue
+    if ($p) {
+        $null = $p.WaitForExit(20000)
+    }
+    Start-Sleep -Milliseconds 350
+
+    $lower = $inst.ToLowerInvariant()
+    if ($lower.EndsWith('.msi')) {
+        Write-Log "Running MSI installer"
+        Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', $inst, '/passive', '/norestart') -Wait
+    } elseif ($lower.EndsWith('.exe') -and -not $lower.EndsWith('-setup.exe')) {
+        Write-Log "Applying portable exe replacement"
+        $backup = "$exe.old"
+        for ($i = 0; $i -lt 30; $i++) {
+            try {
+                if (Test-Path -LiteralPath $backup) {
+                    Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
+                }
+                if (Test-Path -LiteralPath $exe) {
+                    Move-Item -LiteralPath $exe -Destination $backup -Force
+                }
+                Copy-Item -LiteralPath $inst -Destination $exe -Force
+                Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
+                Write-Log "Portable exe replaced successfully"
+                break
+            } catch {
+                Write-Log "Retry $i replacing exe: $($_.Exception.Message)"
+                if (-not (Test-Path -LiteralPath $exe) -and (Test-Path -LiteralPath $backup)) {
+                    try { Move-Item -LiteralPath $backup -Destination $exe -Force } catch {}
+                }
+                Start-Sleep -Milliseconds 250
+            }
+        }
+    } else {
+        if ($installed) {
+            Write-Log "Running NSIS installer in installed directory"
+            Start-Process -FilePath $inst -ArgumentList @('/S', '/UPDATE') -Wait
+        } else {
+            Write-Log "Running NSIS installer targeting portable dir: $exeDir"
+            $cmdLine = "`"$inst`" /S /UPDATE /D=$exeDir"
+            Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $cmdLine) -WindowStyle Hidden -Wait
+        }
+    }
+
+    if (Test-Path -LiteralPath $exe) {
+        Write-Log "Relaunching $exe"
+        Start-Process -FilePath $exe
+    } else {
+        Write-Log "Target exe not found after update: $exe"
+    }
+} catch {
+    Write-Log "Update failed: $($_.Exception.Message)"
 }
 "#;
+        fs::write(&script_path, script)
+            .map_err(|e| format!("Failed to write update helper script: {e}"))?;
+
         Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script])
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+            ])
+            .arg(&script_path)
             .env("SAMATA_UPD_PID", &pid)
             .env("SAMATA_UPD_FILE", installer)
             .env("SAMATA_UPD_EXE", &current_exe)
+            .env("SAMATA_UPD_DIR", exe_dir)
+            .env("SAMATA_UPD_INSTALLED", if installed { "1" } else { "0" })
+            .env("SAMATA_UPD_LOG", &log_path)
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("Failed to start installer: {e}"))?;
@@ -515,11 +623,38 @@ mod tests {
         )
         .unwrap();
         let current = semver::Version::new(3, 0, 0);
-        let picked = pick_from_github_release(&rel, &current).unwrap();
+        let picked = pick_from_github_release(&rel, &current, false).unwrap();
         assert_eq!(picked.version, "3.1.0");
         assert_eq!(picked.asset_name, "Samata_3.1.0_x64-setup.exe");
         assert_eq!(picked.size, Some(11000000));
         assert_eq!(picked.source, "github");
+    }
+
+    #[test]
+    fn picks_portable_exe_when_not_installed_via_nsis() {
+        let rel: GithubRelease = serde_json::from_str(
+            r#"{
+                "tag_name": "v3.1.0",
+                "assets": [
+                    {
+                        "name": "Samata_3.1.0_x64-setup.exe",
+                        "browser_download_url": "https://github.com/keeojxexod/samata/releases/download/v3.1.0/Samata_3.1.0_x64-setup.exe",
+                        "size": 4500000
+                    },
+                    {
+                        "name": "samata-x64.exe",
+                        "browser_download_url": "https://github.com/keeojxexod/samata/releases/download/v3.1.0/samata-x64.exe",
+                        "size": 11500000
+                    }
+                ]
+            }"#,
+        )
+        .unwrap();
+        let current = semver::Version::new(3, 0, 0);
+        let portable = pick_from_github_release(&rel, &current, true).unwrap();
+        assert_eq!(portable.asset_name, "samata-x64.exe");
+        let installed = pick_from_github_release(&rel, &current, false).unwrap();
+        assert_eq!(installed.asset_name, "Samata_3.1.0_x64-setup.exe");
     }
 
     #[test]
@@ -535,7 +670,7 @@ mod tests {
             }"#,
         )
         .unwrap();
-        assert!(pick_from_github_release(&rel, &semver::Version::new(3, 0, 0)).is_none());
+        assert!(pick_from_github_release(&rel, &semver::Version::new(3, 0, 0), true).is_none());
     }
 
     #[test]

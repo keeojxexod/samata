@@ -245,17 +245,42 @@
 
   <div class="settings-shell">
     <nav class="settings-nav" aria-label={t('common.views.settings')}>
-      {#each sections as sec (sec.id)}
-        <button
-          type="button"
-          class="settings-nav-item"
-          class:active={activeSection === sec.id}
-          onclick={() => jumpTo(sec.id)}
-        >
-          <Icon name={sec.icon} size={15} stroke={1.8} />
-          <span>{sec.label}</span>
-        </button>
-      {/each}
+      <div class="settings-nav-list">
+        {#each sections as sec (sec.id)}
+          <button
+            type="button"
+            class="settings-nav-item"
+            class:active={activeSection === sec.id}
+            onclick={() => jumpTo(sec.id)}
+          >
+            <Icon name={sec.icon} size={15} stroke={1.8} />
+            <span>{sec.label}</span>
+          </button>
+        {/each}
+      </div>
+      <div class="about settings-nav-foot">
+        <span class="about-ver">{t('settings.about.version', { version: info?.version ?? '3.0.2' })}</span>
+        <div class="about-actions">
+          {#if updates.progress !== null}
+            <span>
+              {updates.progress
+                ? t('settings.about.updatingPercent', { percent: fmt.number(Math.round(updates.progress * 100) / 100, { style: 'percent' }) })
+                : t('settings.about.updating')}
+            </span>
+          {:else if updates.available}
+            <button class="link" onclick={() => void updates.install()}>{t('settings.about.install', { version: updates.available.version })}</button>
+          {:else}
+            <button class="link" disabled={updates.checking} onclick={() => void updates.check(false)}>{updates.checking ? t('settings.about.checking') : t('settings.about.check')}</button>
+          {/if}
+          <button
+            class="link"
+            onclick={() => {
+              ui.settingsOpen = false;
+              prefs.welcomed = false;
+            }}>{t('settings.about.showWelcome')}</button
+          >
+        </div>
+      </div>
     </nav>
 
     <div class="modal-body settings-scroll fade" bind:this={scrollEl} onscroll={onSettingsScroll}>
@@ -314,7 +339,7 @@
               {:else if updates.available}
                 {t('settings.app.readyLabel', { version: updates.available.version })}
               {:else}
-                {t('settings.app.versionLabel', { version: info?.version ?? '3.0.1' })}
+                {t('settings.app.versionLabel', { version: info?.version ?? '3.0.2' })}
               {/if}
             </small>
           </div>
@@ -672,26 +697,6 @@
     <p class="group-note">{t('settings.sync.note')}</p>
 
     <ShortcutsEditor />
-
-    <p class="about">
-      {t('settings.about.version', { version: info?.version ?? '' })} ·
-      {#if updates.progress !== null}
-        {updates.progress
-          ? t('settings.about.updatingPercent', { percent: fmt.number(Math.round(updates.progress * 100) / 100, { style: 'percent' }) })
-          : t('settings.about.updating')} ·
-      {:else if updates.available}
-        <button class="link" onclick={() => void updates.install()}>{t('settings.about.install', { version: updates.available.version })}</button> ·
-      {:else}
-        <button class="link" disabled={updates.checking} onclick={() => void updates.check(false)}>{updates.checking ? t('settings.about.checking') : t('settings.about.check')}</button> ·
-      {/if}
-      <button
-        class="link"
-        onclick={() => {
-          ui.settingsOpen = false;
-          prefs.welcomed = false;
-        }}>{t('settings.about.showWelcome')}</button
-      >
-    </p>
     </div>
   </div>
 </Modal>
@@ -706,12 +711,20 @@
   .settings-nav {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 8px;
     width: 204px;
     flex: none;
-    overflow-y: auto;
-    padding: 12px 10px 18px 14px;
+    min-height: 0;
+    padding: 12px 10px 14px 14px;
     box-shadow: inset -1px 0 0 var(--hairline);
+  }
+  .settings-nav-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
   }
   .settings-nav-item {
     display: flex;
@@ -759,12 +772,22 @@
       flex-direction: column;
     }
     .settings-nav {
-      flex-direction: row;
+      flex-direction: column;
       width: auto;
-      overflow-x: auto;
-      overflow-y: hidden;
       padding: 8px 12px;
       box-shadow: inset 0 -1px 0 var(--hairline);
+    }
+    .settings-nav-list {
+      flex-direction: row;
+      overflow-x: auto;
+      overflow-y: hidden;
+    }
+    .settings-nav-foot {
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 6px;
     }
     .settings-nav-item {
       width: auto;
@@ -1146,14 +1169,30 @@
   }
 
   .about {
-    margin: 20px 0 0;
-    text-align: center;
+    flex: none;
+    margin-top: auto;
+    padding: 10px 8px 0;
+    border-top: 1px solid var(--hairline);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
     font-size: var(--fs-footnote);
     color: var(--text-3);
+  }
+  .about-ver {
+    color: var(--text-2);
+    font-weight: var(--fw-500);
+  }
+  .about-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
   }
   .about .link {
     font-size: inherit;
     color: var(--text-2);
+    text-align: left;
     text-decoration: underline;
     text-underline-offset: 2px;
   }

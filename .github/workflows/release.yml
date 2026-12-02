@@ -48,8 +48,14 @@ jobs:
           $pkg = Get-Content package.json -Raw | ConvertFrom-Json
           $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "v$($pkg.version)" }
           $assets = @(Get-ChildItem -Path "src-tauri/target/release/bundle/nsis" -Filter "*-setup.exe" | ForEach-Object { $_.FullName })
+          $standaloneSrc = "src-tauri/target/release/samata.exe"
+          $standaloneDst = "src-tauri/target/release/samata-x64.exe"
+          if (Test-Path $standaloneSrc) {
+            Copy-Item -LiteralPath $standaloneSrc -Destination $standaloneDst -Force
+            $assets += (Resolve-Path $standaloneDst).Path
+          }
           if (-not $assets.Count) {
-            throw "No NSIS installer found in src-tauri/target/release/bundle/nsis"
+            throw "No release binary or installer found"
           }
           $exists = $false
           gh release view $tag 2>$null | Out-Null

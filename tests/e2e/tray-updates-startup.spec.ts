@@ -43,6 +43,11 @@ test('app settings expose close-to-tray, auto-update, update check, and wake ind
     };
   });
 
+  // Verify version/about footer lives inside the left Settings sidebar.
+  const navFoot = dialog.locator('.settings-nav .settings-nav-foot');
+  await expect(navFoot).toBeVisible();
+  await expect(navFoot).toContainText('Samata');
+
   await dialog.getByRole('button', { name: 'Check for updates' }).first().click();
   await expect(dialog.getByRole('button', { name: 'Install 3.1.0' }).first()).toBeVisible();
   await expect(page.locator('.toast')).toContainText('Samata 3.1.0');
