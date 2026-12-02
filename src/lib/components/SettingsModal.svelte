@@ -314,7 +314,7 @@
               {:else if updates.available}
                 {t('settings.app.readyLabel', { version: updates.available.version })}
               {:else}
-                {t('settings.app.versionLabel', { version: info?.version ?? '3.0.0' })}
+                {t('settings.app.versionLabel', { version: info?.version ?? '3.0.1' })}
               {/if}
             </small>
           </div>

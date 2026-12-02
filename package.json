@@ -1,7 +1,7 @@
 {
   "name": "samata",
   "private": true,
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Samata - a fast, local-first notes workspace built with Rust + Tauri",
   "license": "AGPL-3.0-or-later",
   "repository": {
