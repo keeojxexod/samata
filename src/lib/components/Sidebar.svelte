@@ -16,6 +16,8 @@
   import { setLastSidebarNav } from '../sidebar-nav.svelte';
   import { itemsByDay } from '../calendar.svelte';
   import { clock } from '../clock.svelte';
+  import { formatDailyTitle } from '../dates';
+  import { remindersState } from '../reminders.svelte';
   import { comboKeys, shortcuts, type ShortcutId } from '../shortcuts.svelte';
   import { changeLook } from '../look-transition';
   import { ui } from '../ui.svelte';
@@ -90,6 +92,11 @@
   /** A count at the end of a row: the locale's digits, no thousands separator (there's little room). */
   const badge = (n: number) => fmt.number(n, { useGrouping: false });
 
+  const isTodayActive = $derived(
+    (store.view === 'daily' && store.dailyDate === clock.today) ||
+      (store.view === 'page' && !!store.current && store.current.kind === 'daily' && store.current.title === clock.today),
+  );
+
   /** The database open, or the one whose row is open. */
   const openDb = $derived(store.current?.kind === 'database' ? store.current.id : databases.dbOf(store.currentId));
   let dbMenuFor = $state<string | null>(null);
@@ -136,7 +143,7 @@
 
   function onSidebarClick(e: MouseEvent) {
     const el = (e.target as HTMLElement | null)?.closest<HTMLElement>(
-      '.sidebar .views .nav-main, .sidebar .scroll [role="treeitem"], .sidebar .scroll .tag-list .nav-main'
+      '.sidebar .top-today .nav-main, .sidebar .views .nav-main, .sidebar .scroll [role="treeitem"], .sidebar .scroll .tag-list .nav-main'
     );
     if (el && !(e.target as HTMLElement | null)?.closest('.act, .row-more, .section-add, .section-title, .collapse')) {
       setLastSidebarNav(el);
@@ -165,6 +172,32 @@
     <span>{t('common.views.search')}</span>
     {#if searchKeys}<kbd>{searchKeys}</kbd>{/if}
   </button>
+
+  <div class="top-today" class:no-cal={!shownInSidebar('dailyCalendar')}>
+    <div class="nav-row" class:active={isTodayActive}>
+      <button
+        class="nav-main"
+        data-view="today"
+        onclick={(e) => {
+          if (e.ctrlKey || e.metaKey) tabs.openDaily(clock.today, { focus: false });
+          else store.openDaily(clock.today);
+        }}
+        onmousedown={(e) => e.button === 1 && e.preventDefault()}
+        onauxclick={(e) => e.button === 1 && (e.preventDefault(), tabs.openDaily(clock.today, { focus: false }))}
+        aria-current={isTodayActive ? 'page' : undefined}
+        data-tip={formatDailyTitle(clock.today, clock.today)}
+        data-tip-key={shortcuts.label('capture')}
+      >
+        <span class="lead tinted"><PageIcon icon={`daily:${clock.today.slice(8, 10)}`} /></span>
+        <span class="label">{formatDailyTitle(clock.today, clock.today)}</span>
+      </button>
+      {#if remindersState.todayUpcomingCount}
+        <span class="count" data-tip={t('shell.sidebar.remindersToday', { count: remindersState.todayUpcomingCount })}>
+          {badge(remindersState.todayUpcomingCount)}
+        </span>
+      {/if}
+    </div>
+  </div>
 
   {#if shownInSidebar('dailyCalendar')}
     <SidebarCalendar />
@@ -445,7 +478,7 @@
     align-items: center;
     gap: 8px;
     height: var(--h-md);
-    margin: 0 8px 16px;
+    margin: 0 8px 6px;
     padding: 0 6px 0 8px;
     border-radius: var(--r-sm);
     background: var(--fill);
@@ -455,7 +488,14 @@
     transition: background-color var(--dur-fast) var(--ease);
   }
   .search.with-cal {
-    margin-bottom: 8px;
+    margin-bottom: 6px;
+  }
+  .top-today {
+    flex: none;
+    margin-bottom: 4px;
+  }
+  .top-today.no-cal {
+    margin-bottom: 6px;
   }
   .search:hover {
     background: var(--fill-2);

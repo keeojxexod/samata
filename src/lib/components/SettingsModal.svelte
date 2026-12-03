@@ -259,7 +259,7 @@
         {/each}
       </div>
       <div class="about settings-nav-foot">
-        <span class="about-ver">{t('settings.about.version', { version: info?.version ?? '3.0.2' })}</span>
+        <span class="about-ver">{t('settings.about.version', { version: info?.version ?? '3.0.3' })}</span>
         <div class="about-actions">
           {#if updates.progress !== null}
             <span>
@@ -339,7 +339,7 @@
               {:else if updates.available}
                 {t('settings.app.readyLabel', { version: updates.available.version })}
               {:else}
-                {t('settings.app.versionLabel', { version: info?.version ?? '3.0.2' })}
+                {t('settings.app.versionLabel', { version: info?.version ?? '3.0.3' })}
               {/if}
             </small>
           </div>
@@ -750,7 +750,6 @@
     color: var(--text);
     background: var(--fill-2);
     font-weight: var(--fw-600);
-    box-shadow: 0 0 0 1.5px var(--text);
   }
   .settings-nav-item span {
     overflow: hidden;

@@ -18,36 +18,13 @@ test('Home, capture, tags and backlinks', async ({ page }) => {
     await expect(page.locator('.prose li[data-checked="true"]', { hasText: 'Redo practice exam' })).toBeVisible();
   });
 
-  await test.step('capturing a to-do creates Inbox', async () => {
+  await test.step('Ctrl+Shift+Space opens Today directly for writing without Inbox modal', async () => {
     await page.keyboard.press('Control+1');
-    await page.fill('.capture-card textarea', 'Email the TA about lab');
-    await page.keyboard.press('Enter');
-    await expect(page.locator('.sidebar .row', { hasText: 'Inbox' })).toBeVisible();
-    await expect(page.locator('.todo-text', { hasText: 'Email the TA about lab' })).toBeVisible();
-  });
-
-  await test.step('Ctrl+Shift+Space captures a note under Inbox', async () => {
     await page.keyboard.press('Control+Shift+Space');
-    await expect(page.locator('.modal', { hasText: 'Quick Capture' })).toBeVisible();
-    await page.click('.modal [role=radio] >> text=Note');
-    await page.keyboard.type('Thesis idea');
-    await page.keyboard.press('Shift+Enter');
-    await page.keyboard.type('Compare two cell models');
-    await page.click('.modal-foot >> text=Save');
+    await expect(page.locator('h1.title.daily-title')).toHaveText(/Today|Сегодня/);
     await expect(page.locator('.modal', { hasText: 'Quick Capture' })).toHaveCount(0);
-    await page.click('.sidebar .row >> text=Inbox');
-    await expect(page.locator('.sidebar .row', { hasText: 'Thesis idea' })).toBeVisible();
-  });
-
-  await test.step('capturing an assignment with a date', async () => {
-    await page.keyboard.press('Control+1');
-    await page.click('.capture-card [role=radio] >> text=Assignment');
-    await page.fill('.capture-card input[type=date]', '2026-10-20');
-    await page.fill('.capture-card textarea', 'Reading response');
-    await page.keyboard.press('Enter');
-    await wait(300);
-    await page.keyboard.press('Control+2');
-    await expect(page.locator('.a-row', { hasText: 'Reading response' })).toBeVisible();
+    await page.keyboard.type('Thesis idea for today');
+    await expect(page.locator('.prose').first()).toContainText('Thesis idea for today');
   });
 
   await test.step('tagging a page and opening the tag view', async () => {

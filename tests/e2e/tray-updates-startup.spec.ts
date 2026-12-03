@@ -8,8 +8,10 @@ test('app settings expose close-to-tray, auto-update, update check, and wake ind
   const dialog = page.getByRole('dialog', { name: 'Settings' });
   await expect(dialog).toBeVisible();
 
-  // Navigate to App & Updates section.
-  await dialog.locator('.settings-nav-item', { hasText: 'App & Updates' }).click();
+  // Navigate to App & Updates section and ensure active nav item has no outline box-shadow border.
+  const appNav = dialog.locator('.settings-nav-item', { hasText: 'App & Updates' });
+  await appNav.click();
+  await expect(appNav).toHaveCSS('box-shadow', 'none');
 
   const traySwitch = dialog.getByRole('switch', { name: 'Minimize to tray on close' });
   await expect(traySwitch).toBeVisible();

@@ -1,6 +1,6 @@
 [package]
 name = "samata"
-version = "3.0.2"
+version = "3.0.3"
 description = "Samata - a fast, local-first notes workspace"
 authors = ["Kusule"]
 license = "AGPL-3.0-or-later"

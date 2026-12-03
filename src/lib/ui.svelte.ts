@@ -132,6 +132,8 @@ class UI {
   toasts = $state<Toast[]>([]);
   /** Page whose title should take focus once shown (new page, "Rename"). */
   focusTitle = $state<string | null>(null);
+  /** Focus the end of the page editor once opened (e.g. Today via global shortcut). */
+  focusEditor = $state(false);
   /** Task block whose input should take focus once shown. */
   focusTaskId = $state<string | null>(null);
   #toastId = 0;

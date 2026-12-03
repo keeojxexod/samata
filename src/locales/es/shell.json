@@ -37,6 +37,10 @@
       "one": "{count} entrada",
       "other": "{count} entradas"
     },
+    "remindersToday": {
+      "one": "{count} recordatorio pendiente hoy",
+      "other": "{count} recordatorios pendientes hoy"
+    },
     "cardsToStudy": {
       "one": "{count} tarjeta para estudiar hoy",
       "other": "{count} tarjetas para estudiar hoy"
@@ -61,6 +65,8 @@
       "today": "Hoy",
       "month": "Mes",
       "week": "Semana",
+      "collapse": "Contraer calendario",
+      "expand": "Expandir calendario",
       "previousMonth": "Mes anterior",
       "nextMonth": "Mes siguiente",
       "previousWeek": "Semana anterior",

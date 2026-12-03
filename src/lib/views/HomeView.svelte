@@ -2,7 +2,6 @@
   import PageIcon from '../components/PageIcon.svelte';
   import { onMount } from 'svelte';
   import Icon from '../components/Icon.svelte';
-  import CaptureBox from '../ui/CaptureBox.svelte';
   import EmptyState from '../ui/EmptyState.svelte';
   import EventRow from '../ui/EventRow.svelte';
   import FileTile from '../ui/FileTile.svelte';
@@ -84,10 +83,6 @@
       <p class="view-sub">{summary}</p>
     </div>
   </header>
-
-  <div class="group capture-card">
-    <CaptureBox inline onsaved={() => void todos.load()} />
-  </div>
 
   <div class="columns">
     <div class="col">
@@ -199,10 +194,6 @@
   .date {
     margin-bottom: 4px;
     font-size: var(--fs-ui);
-  }
-  .capture-card {
-    padding: 16px;
-    margin-bottom: 24px;
   }
   /* Sections keep the grouped-list rhythm: 24px between them. */
   .col > section + section {

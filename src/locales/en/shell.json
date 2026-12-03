@@ -58,6 +58,11 @@
       "other": "{count} open tasks"
     },
     "@tasksCount": "tooltip of the number beside Tasks; {count} is how many tasks are open",
+    "remindersToday": {
+      "one": "{count} reminder left today",
+      "other": "{count} reminders left today"
+    },
+    "@remindersToday": "tooltip of the number beside Today in the sidebar; {count} is how many reminders are still scheduled for today",
     "cardsToStudy": {
       "one": "{count} card to study today",
       "other": "{count} cards to study today"
@@ -90,6 +95,8 @@
       "today": "Today",
       "month": "Month",
       "week": "Week",
+      "collapse": "Collapse calendar",
+      "expand": "Expand calendar",
       "previousMonth": "Previous month",
       "nextMonth": "Next month",
       "previousWeek": "Previous week",

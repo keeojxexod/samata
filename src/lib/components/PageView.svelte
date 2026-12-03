@@ -96,6 +96,15 @@
     });
   });
 
+  // Focus the end of the editor when Today is summoned for quick writing.
+  $effect(() => {
+    if (!ui.focusEditor || !isDaily || !editor) return;
+    ui.focusEditor = false;
+    void tick().then(() => {
+      requestAnimationFrame(() => editor?.focusEnd());
+    });
+  });
+
   function focusTitleEnd() {
     if (isDaily || !titleEl) return;
     titleEl.focus();

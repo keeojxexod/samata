@@ -3,7 +3,7 @@
   import SplitDrop from "./lib/components/SplitDrop.svelte";
   import Logo from "./lib/components/Logo.svelte";
   import LoadingSkeleton from "./lib/components/LoadingSkeleton.svelte";
-  import { refreshClock } from "./lib/clock.svelte";
+  import { clock, refreshClock } from "./lib/clock.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
   import { onMount, tick, untrack } from "svelte";
@@ -54,7 +54,6 @@
   import DatePickerPopover from "./lib/components/DatePickerPopover.svelte";
   import HomeView from "./lib/views/HomeView.svelte";
   import TagView from "./lib/views/TagView.svelte";
-  import CaptureSheet from "./lib/sheets/CaptureSheet.svelte";
   import CalendarView from "./lib/views/CalendarView.svelte";
   import FilesView from "./lib/views/FilesView.svelte";
   import EventSheet from "./lib/sheets/EventSheet.svelte";
@@ -125,13 +124,22 @@
       .catch(() => {});
   });
 
+  function openTodayForWriting() {
+    ui.searchOpen = false;
+    ui.settingsOpen = false;
+    ui.shortcutsHelp = false;
+    ui.trashOpen = false;
+    ui.capture = null;
+    resetSidebarNavToView("home");
+    store.openDaily(clock.today);
+    ui.focusEditor = true;
+  }
+
   /** What each app-wide shortcut does (the calendar's own are in its view). */
   const ACTIONS: Partial<Record<ShortcutId, () => void>> = {
     search: () => (ui.searchOpen = !ui.searchOpen),
     newPage: () => void store.create(null),
-    capture: () => {
-      if (!ui.capture) ui.capture = { text: "" };
-    },
+    capture: () => openTodayForWriting(),
     sidebar: () => (prefs.sidebarOpen = !prefs.sidebarOpen),
     sidebarNext: () => stepSidebar(1),
     sidebarPrev: () => stepSidebar(-1),
@@ -384,9 +392,10 @@
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "hidden") void flushAll();
       });
-      // Quick Capture from anywhere (the Rust side shows the window first).
+      // Quick Capture shortcut from anywhere: Rust shows & focuses main window first,
+      // then opens Today directly with editor focus.
       unlistenCapture = await listen("td-quick-capture", () => {
-        if (!ui.capture) ui.capture = { text: "" };
+        openTodayForWriting();
       }).catch(() => undefined);
       unlistenSync = await listen("td-sync-applied", () => {
         void sync.applyRemoteUpdates();
@@ -718,7 +727,6 @@
 {#if ui.datePicker}
   {#key ui.datePicker}<DatePickerPopover picker={ui.datePicker} />{/key}
 {/if}
-{#if ui.capture}<CaptureSheet start={ui.capture.text} />{/if}
 {#if ui.filePicker}
   {#key ui.filePicker}<FilePicker picker={ui.filePicker} />{/key}
 {/if}

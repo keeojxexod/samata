@@ -60,11 +60,6 @@
     cursor = prefs.dailyCalendarMode === 'week' ? addDays(cursor, dir * 7) : addMonths(cursor, dir);
   }
 
-  function goToday() {
-    cursor = clock.today;
-    store.openDaily(clock.today);
-  }
-
   function toggleMode() {
     prefs.dailyCalendarMode = prefs.dailyCalendarMode === 'month' ? 'week' : 'month';
   }
@@ -89,22 +84,12 @@
     <div class="cal-controls">
       <button
         type="button"
-        class="cal-btn today-btn"
-        class:current={activeDailyDate === clock.today && cursor.slice(0, 7) === clock.today.slice(0, 7)}
-        onclick={goToday}
-        aria-label={t('shell.sidebar.dailyCalendar.today')}
-        data-tip={t('shell.sidebar.dailyCalendar.today')}
-      >
-        <Icon name="today" size={13} stroke={1.9} />
-      </button>
-      <button
-        type="button"
         class="cal-btn mode-btn"
         onclick={toggleMode}
-        aria-label={prefs.dailyCalendarMode === 'month' ? t('shell.sidebar.dailyCalendar.week') : t('shell.sidebar.dailyCalendar.month')}
-        data-tip={prefs.dailyCalendarMode === 'month' ? t('shell.sidebar.dailyCalendar.week') : t('shell.sidebar.dailyCalendar.month')}
+        aria-label={prefs.dailyCalendarMode === 'month' ? t('shell.sidebar.dailyCalendar.collapse') : t('shell.sidebar.dailyCalendar.expand')}
+        data-tip={prefs.dailyCalendarMode === 'month' ? t('shell.sidebar.dailyCalendar.collapse') : t('shell.sidebar.dailyCalendar.expand')}
       >
-        <Icon name={prefs.dailyCalendarMode === 'month' ? 'list' : 'calendar'} size={13} stroke={1.9} />
+        <Icon name={prefs.dailyCalendarMode === 'month' ? 'chevron-up' : 'chevron-down'} size={13} stroke={2} />
       </button>
       <button
         type="button"
@@ -214,8 +199,16 @@
     background: var(--fill);
     color: var(--text);
   }
-  .today-btn.current {
-    color: var(--text);
+  .mode-btn {
+    opacity: 0;
+    transition:
+      opacity var(--dur-fast) var(--ease),
+      background-color var(--dur-fast) var(--ease),
+      color var(--dur-fast) var(--ease);
+  }
+  .mini-cal:hover .mode-btn,
+  .mini-cal:focus-within .mode-btn {
+    opacity: 1;
   }
 
   .cal-weekdays,

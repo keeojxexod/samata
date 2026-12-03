@@ -144,12 +144,12 @@
     "spellcheckHint": "Subrayar palabras que parecen mal escritas"
   },
   "capture": {
-    "title": "Atrapar",
-    "@title": "Configuración: encabezado de la sección sobre captura rápida, la pequeña ventana para anotar una nota o tarea (un nombre de función)",
-    "anywhere": "Capturar desde cualquier lugar",
-    "anywhereHint": "{shortcut} abre Atrapada rápida incluso cuando Samata está en segundo plano",
-    "@anywhereHint": "Configuración → Atrapada rápida; {shortcut} son las teclas que lo abren, como Ctrl+Shift+Espacio",
-    "anywhereHintNoShortcut": "Su atajo abre Atrapada rápida incluso cuando Samata está en segundo plano"
+    "title": "Acceso rápido a Hoy",
+    "@title": "Configuración: encabezado de la sección sobre abrir Hoy rápidamente",
+    "anywhere": "Abrir Hoy desde cualquier lugar",
+    "anywhereHint": "{shortcut} abre la ventana principal en la página de Hoy incluso cuando Samata está en segundo plano",
+    "@anywhereHint": "Configuración → Acceso rápido a Hoy; {shortcut} son las teclas que lo abren, como Ctrl+Shift+Espacio",
+    "anywhereHintNoShortcut": "Su atajo abre la ventana principal en la página de Hoy incluso cuando Samata está en segundo plano"
   },
   "calendar": {
     "title": "Calendario",
@@ -316,7 +316,7 @@
   "commands": {
     "search": "Buscar todo",
     "newPage": "Nueva página",
-    "capture": "Captura rápida",
+    "capture": "Abrir Hoy",
     "@capture": "el comando que abre la Captura rápida, la pequeña ventana para apuntar una nota o tarea (nombre de una función)",
     "sidebar": "Mostrar u ocultar la barra lateral",
     "sidebarNext": "Elemento siguiente de la barra lateral",

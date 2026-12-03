@@ -7,7 +7,7 @@
 
 import { api } from './api';
 import { clock } from './clock.svelte';
-import { addDays, formatDailyTitle, formatReminderAt, formatTime, minutes, occurrences, pageDisplayTitle, parseDate } from './dates';
+import { addDays, formatDailyTitle, formatReminderAt, formatTime, minutes, occurrences, pageDisplayTitle, parseDate, toISODate } from './dates';
 import { planner } from './planner.svelte';
 import { prefs, type RemindAssignments, type RemindEvents } from './prefs.svelte';
 import { store } from './store.svelte';
@@ -119,6 +119,22 @@ function toInlineReminder(occ: InlineReminderOccurrence, today: string): Reminde
 let timer: ReturnType<typeof setTimeout> | undefined;
 let rev = $state(0);
 let startupDone = false;
+let todayInlineBlocks = $state<{ status: string | null; times: string[] }[]>([]);
+let todayPlannerTimes = $state<number[]>([]);
+
+export const remindersState = $state({ todayUpcomingCount: 0 });
+
+async function refreshTodayInlineBlocks(today: string) {
+  try {
+    const blocks = await api.listRemindersForDate(today, null);
+    todayInlineBlocks = blocks.map((b) => ({
+      status: b.status,
+      times: b.times.length ? b.times : [b.at],
+    }));
+  } catch {
+    todayInlineBlocks = [];
+  }
+}
 
 if (typeof window !== 'undefined') {
   const bump = () => {
@@ -141,6 +157,31 @@ if (typeof window !== 'undefined') {
 
 $effect.root(() => {
   $effect(() => {
+    if (!store.loaded) return;
+    void rev;
+    void refreshTodayInlineBlocks(clock.today);
+  });
+
+  $effect(() => {
+    const today = clock.today;
+    const nowTime = clock.time;
+    const nowMs = Date.now();
+    let count = 0;
+    for (const block of todayInlineBlocks) {
+      if (block.status === 'done' || block.status === 'canceled') continue;
+      for (const rawAt of block.times) {
+        if (rawAt.slice(0, 10) !== today) continue;
+        const tm = rawAt.slice(11, 16) || '09:00';
+        if (tm >= nowTime) count++;
+      }
+    }
+    for (const atMs of todayPlannerTimes) {
+      if (atMs >= nowMs && toISODate(new Date(atMs)) === today) count++;
+    }
+    remindersState.todayUpcomingCount = count;
+  });
+
+  $effect(() => {
     if (!planner.loaded) return;
     void rev;
     const today = clock.today;
@@ -162,6 +203,7 @@ $effect.root(() => {
           today,
           now,
         });
+        todayPlannerTimes = plannerList.filter((r) => toISODate(new Date(r.at)) === today).map((r) => r.at);
         const inlineOccs = await api.listRemindersInRange(from, to).catch(() => []);
         const inlineList = inlineOccs
           .map((occ) => toInlineReminder(occ, today))

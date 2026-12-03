@@ -145,12 +145,12 @@
     "spellcheckHint": "Underline words that look misspelled"
   },
   "capture": {
-    "title": "Quick Capture",
-    "@title": "Settings: heading of the section about Quick Capture, the small window for jotting down a note or to-do (a feature name)",
-    "anywhere": "Capture from anywhere",
-    "anywhereHint": "{shortcut} opens Quick Capture even when Samata is in the background",
-    "@anywhereHint": "Settings → Quick Capture; {shortcut} is the keys that open it, like Ctrl+Shift+Space",
-    "anywhereHintNoShortcut": "Its shortcut opens Quick Capture even when Samata is in the background"
+    "title": "Quick Open Today",
+    "@title": "Settings: heading of the section about opening Today quickly from anywhere",
+    "anywhere": "Open Today from anywhere",
+    "anywhereHint": "{shortcut} brings Samata up and opens Today even when minimized",
+    "@anywhereHint": "Settings → Quick Open Today; {shortcut} is the keys that open it, like Ctrl+Shift+Space",
+    "anywhereHintNoShortcut": "Its shortcut brings Samata up and opens Today even when minimized"
   },
   "calendar": {
     "title": "Calendar",
@@ -317,7 +317,7 @@
   "commands": {
     "search": "Search everything",
     "newPage": "New page",
-    "capture": "Quick Capture",
+    "capture": "Open Today",
     "@capture": "the command that opens Quick Capture, the small window for jotting down a note or to-do (a feature name)",
     "sidebar": "Show or hide the sidebar",
     "sidebarNext": "Next sidebar item",

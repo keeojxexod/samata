@@ -41,8 +41,19 @@ test('daily notes, human titles, reminders, sidebar calendar navigation & slashe
     await expect(page.locator('.sidebar [role="tree"] .row', { hasText: /Today|Сегодня/ }).first()).toBeVisible();
   });
 
-  await test.step('sidebar calendar switches Month/Week, keeps 6 weeks, navigates, and Today icon returns', async () => {
+  await test.step('sidebar Today item sits above calendar, calendar collapses on hover, and Today returns', async () => {
+    const todayLink = page.locator('.sidebar .top-today [data-view="today"]');
+    await expect(todayLink).toBeVisible();
+    const todayBox = await todayLink.boundingBox();
+    const calBox = await page.locator('.mini-cal').boundingBox();
+    expect(todayBox && calBox).toBeTruthy();
+    expect(todayBox!.y).toBeLessThan(calBox!.y);
+    await expect(page.locator('.mini-cal .today-btn')).toHaveCount(0);
+
     const modeBtn = page.locator('.mini-cal .mode-btn');
+    await expect(modeBtn).toHaveCSS('opacity', '0');
+    await page.locator('.mini-cal').hover();
+    await expect(modeBtn).toHaveCSS('opacity', '1');
     await modeBtn.click();
     await expect(page.locator('.mini-cal .cal-day')).toHaveCount(7);
     await modeBtn.click();
@@ -58,7 +69,7 @@ test('daily notes, human titles, reminders, sidebar calendar navigation & slashe
     await otherDay.click();
     await expect(page.locator('.daily-sub')).toContainText(otherIso);
 
-    await page.locator('.mini-cal .today-btn').click();
+    await todayLink.click();
     await expect(page.locator('h1.title.daily-title')).toHaveText(/Today|Сегодня/);
     await expect(page.locator('.mini-cal .cal-month')).toHaveText(monthBefore ?? '');
   });
@@ -402,6 +413,19 @@ test('repeating reminders, completed task reminders, missed past reminders on To
   expect(firstMetric.fitsTop).toBe(true);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Backspace');
+
+  // Today sidebar item shows upcoming reminders counter for today (23:50 reminder above is upcoming)
+  const todayCounter = page.locator('.sidebar .top-today .count');
+  await expect(todayCounter).toBeVisible({ timeout: 5000 });
+  const countNum = Number((await todayCounter.textContent())?.trim() || '0');
+  expect(countNum).toBeGreaterThanOrEqual(1);
+
+  // Ctrl+Shift+Space from another view opens Today directly without Quick Capture modal
+  await page.locator('button.nav-main[data-view="home"]').click();
+  await expect(page.locator('h1.view-title')).toBeVisible();
+  await page.keyboard.press('Control+Shift+Space');
+  await expect(page.locator('h1.title.daily-title')).toHaveText(/Today|Сегодня/);
+  await expect(page.locator('.modal', { hasText: /Quick Capture|Быстрая запись/i })).toHaveCount(0);
 
   // Reminder dialog puts trash icon button on bottom-left, far from Save on right
   const liveChip = todayEditor.locator('.reminder-chip[data-reminder-at$="T23:50"]').last();
