@@ -121,6 +121,8 @@ test('daily notes, human titles, reminders, sidebar calendar navigation & slashe
     await expect(page.locator('.suggest')).toBeVisible();
     await page.locator('.suggest .row', { hasText: /Today’s Date|Текущая дата/ }).click();
     await expect(editor.locator('.chip.page', { hasText: /Today|Сегодня/ })).toBeVisible({ timeout: 5000 });
+    // The chip goes in as-is, with no space after it (and the caret right after it).
+    expect(await page.evaluate(() => (window as any).__editor.state.selection.$from.nodeBefore?.type.name ?? null)).toBe('mention');
 
     await page.keyboard.type('/');
     await expect(page.locator('.suggest')).toBeVisible();
@@ -153,6 +155,8 @@ test('daily notes, human titles, reminders, sidebar calendar navigation & slashe
     const pastChip = editor.locator('.reminder-chip[data-reminder-at$="T00:01"]');
     await expect(pastChip).toHaveText('00:01');
     await expect(pastChip).toHaveClass(/past/);
+    // Likewise, the reminder chip is not followed by a space.
+    expect(await page.evaluate(() => (window as any).__editor.state.selection.$from.nodeBefore?.type.name ?? null)).toBe('reminder');
 
     // Add second reminder on the same task for tomorrow at 11:45
     await page.keyboard.type('/');

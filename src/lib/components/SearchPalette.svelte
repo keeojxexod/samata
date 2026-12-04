@@ -350,16 +350,6 @@
     );
     if (!q.startsWith('#')) out.push(...tagRows);
     out.push(...rank(GOTO, q, 3).map((g): Row => ({ key: `g:${g.id}`, group: 'goTo', title: g.title, icon: g.icon, run: g.run })));
-    if (q) {
-      out.push({
-        key: 'new-search-page',
-        group: 'create',
-        title: t('onboarding.search.newSearchPage', { query: q }),
-        icon: 'search',
-        meta: t('onboarding.search.kinds.page'),
-        run: () => void saveAsPage(),
-      });
-    }
     out.push(
       {
         key: 'new-page',
@@ -394,6 +384,17 @@
         run: () => planner.newEvent({ title: q, startDate: clock.today, endDate: clock.today, startTime: '09:00', endTime: '10:00' }),
       },
     );
+    // Last: saving the results as a page is the broadest of the create actions.
+    if (q) {
+      out.push({
+        key: 'new-search-page',
+        group: 'create',
+        title: t('onboarding.search.newSearchPage', { query: q }),
+        icon: 'search',
+        meta: t('onboarding.search.kinds.page'),
+        run: () => void saveAsPage(),
+      });
+    }
     return out;
   });
 
@@ -447,7 +448,7 @@
       {/if}
       {#each rows as row, i (row.key)}
         {#if i === 0 || rows[i - 1].group !== row.group}
-          <div class="group">{t(GROUP_LABELS[row.group])}</div>
+          <div class="group-label">{t(GROUP_LABELS[row.group])}</div>
         {/if}
         <button
           class="hit"
@@ -517,10 +518,11 @@
     padding: 6px;
     box-shadow: inset 0 1px 0 var(--hairline);
   }
-  .group {
+  /* Not .group: that class is the grouped-list surface (a filled card) in app.css. */
+  .group-label {
     padding: 8px 10px 4px;
     font-size: var(--fs-caption);
-    font-weight: var(--fw-600);
+    font-weight: var(--fw-500);
     letter-spacing: 0.01em;
     color: var(--text-3);
   }

@@ -26,11 +26,7 @@ function caretRect(editor: Editor): DOMRect {
 function linkCreated(editor: Editor, kind: 'event') {
   return (id: string) => {
     if (editor.isDestroyed) return;
-    editor
-      .chain()
-      .focus()
-      .insertContent([{ type: 'mention', attrs: { id, kind } }, { type: 'text', text: ' ' }])
-      .run();
+    editor.chain().focus().insertContent({ type: 'mention', attrs: { id, kind } }).run();
   };
 }
 
@@ -304,10 +300,7 @@ const ITEMS: (MenuEntry & { group: SlashGroup })[] = [
       clear(e, r).run();
       void store.ensureDaily(clock.today).then((meta) => {
         if (!meta || e.isDestroyed) return;
-        e.chain()
-          .focus()
-          .insertContent([{ type: 'mention', attrs: { id: meta.id, kind: 'page' } }, { type: 'text', text: ' ' }])
-          .run();
+        e.chain().focus().insertContent({ type: 'mention', attrs: { id: meta.id, kind: 'page' } }).run();
       });
     },
   },
@@ -326,10 +319,7 @@ const ITEMS: (MenuEntry & { group: SlashGroup })[] = [
         (date) => {
           void store.ensureDaily(date).then((meta) => {
             if (!meta || e.isDestroyed) return;
-            e.chain()
-              .focus()
-              .insertContent([{ type: 'mention', attrs: { id: meta.id, kind: 'page' } }, { type: 'text', text: ' ' }])
-              .run();
+            e.chain().focus().insertContent({ type: 'mention', attrs: { id: meta.id, kind: 'page' } }).run();
           });
         },
         clock.today,
@@ -355,10 +345,7 @@ const ITEMS: (MenuEntry & { group: SlashGroup })[] = [
         if (e.isDestroyed) return;
         e.chain()
           .focus()
-          .insertContent([
-            { type: 'reminder', attrs: { at, repeat, until: repeat === 'none' ? null : until } },
-            { type: 'text', text: ' ' },
-          ])
+          .insertContent({ type: 'reminder', attrs: { at, repeat, until: repeat === 'none' ? null : until } })
           .run();
       };
       ui.pickDate(

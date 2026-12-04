@@ -259,7 +259,7 @@
         {/each}
       </div>
       <div class="about settings-nav-foot">
-        <span class="about-ver">{t('settings.about.version', { version: info?.version ?? '3.0.3' })}</span>
+        <span class="about-ver">{t('settings.about.version', { version: info?.version ?? '3.0.4' })}</span>
         <div class="about-actions">
           {#if updates.progress !== null}
             <span>
@@ -339,7 +339,7 @@
               {:else if updates.available}
                 {t('settings.app.readyLabel', { version: updates.available.version })}
               {:else}
-                {t('settings.app.versionLabel', { version: info?.version ?? '3.0.3' })}
+                {t('settings.app.versionLabel', { version: info?.version ?? '3.0.4' })}
               {/if}
             </small>
           </div>

@@ -57,7 +57,7 @@
     height: auto;
     min-height: 0;
     border: none;
-    padding: 0.05em 0.34em;
+    padding: 0.05em calc(0.34em - 2px);
     margin: 0 1px;
     border-radius: 6px;
     font-family: inherit;

@@ -23,10 +23,10 @@ const GROUP_LABELS = {
 } satisfies Record<string, MessageKey>;
 
 function insertMention(editor: Editor, range: Range | null, id: string, kind: MentionKind) {
-  const content = [{ type: 'mention', attrs: { id, kind } }, { type: 'text', text: ' ' }];
+  const mention = { type: 'mention', attrs: { id, kind } };
   const chain = editor.chain().focus();
-  if (range) chain.insertContentAt(range, content).run();
-  else chain.insertContent(content).run();
+  if (range) chain.insertContentAt(range, mention).run();
+  else chain.insertContent(mention).run();
 }
 
 /**

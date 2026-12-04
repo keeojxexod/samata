@@ -22,6 +22,10 @@ test('Search by page content with snippet highlight, save as page, and trash saf
   // 4. Command row "Create page with results" should appear in the results list
   const searchPageCmd = searchModal.locator('button.hit', { hasText: 'Mitochondria' }).filter({ hasText: /results|результат/i });
   await expect(searchPageCmd).toBeVisible({ timeout: 5000 });
+  // It comes last, after the other Create actions.
+  await expect(searchModal.locator('.results button.hit').last()).toHaveText(/results|результат/i);
+  // Section headings read as quiet labels: no filled band behind them.
+  await expect(searchModal.locator('.results .group-label').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 
   // 5. Click the command row
   await searchPageCmd.click();

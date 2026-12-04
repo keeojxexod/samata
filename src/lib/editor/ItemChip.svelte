@@ -139,7 +139,7 @@
     gap: 0.34em;
     height: auto !important;
     min-height: 0 !important;
-    padding: 0.1em 0.48em;
+    padding: 0.1em calc(0.48em - 2px);
     margin: 0 2px 0 0;
     border-radius: 6px;
     color: var(--text);
@@ -210,7 +210,7 @@
     background: var(--fill);
     box-shadow: inset 0 0 0 1px var(--hairline);
     border-radius: 6px;
-    padding: 0.04em 0.45em;
+    padding: 0.04em calc(0.45em - 2px);
     gap: 0.36em;
     transition:
       box-shadow var(--dur-fast) var(--ease),
