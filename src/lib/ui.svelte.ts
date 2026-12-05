@@ -113,8 +113,6 @@ class UI {
   confirmState = $state<ConfirmState | null>(null);
   assignmentSheet = $state<SheetState<AssignmentPatch> | null>(null);
   eventSheet = $state<SheetState<EventPatch> | null>(null);
-  /** File shown in the preview sheet. */
-  filePreview = $state<string | null>(null);
   /** Calendar file being imported. */
   importSheet = $state<{ name: string; items: IcsItem[] } | null>(null);
   /** A flashcard study session. */
@@ -147,7 +145,6 @@ class UI {
       this.confirmState !== null ||
       this.assignmentSheet !== null ||
       this.eventSheet !== null ||
-      this.filePreview !== null ||
       this.importSheet !== null ||
       this.study !== null ||
       this.formula !== null ||
@@ -307,7 +304,6 @@ class UI {
       this.confirmState ||
       this.assignmentSheet ||
       this.eventSheet ||
-      this.filePreview ||
       this.importSheet ||
       this.study ||
       this.formula ||

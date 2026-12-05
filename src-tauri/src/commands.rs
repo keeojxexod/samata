@@ -144,7 +144,7 @@ fn percent_decode(s: &str) -> String {
 /// Adds an uploaded file (raw request body) to the library. Its name and
 /// type come in the percent-encoded `x-name` and `x-mime` headers.
 #[tauri::command(async)]
-pub fn save_file(db: State<Db>, request: tauri::ipc::Request<'_>) -> Result<FileMeta> {
+pub fn save_file(app: AppHandle, db: State<Db>, request: tauri::ipc::Request<'_>) -> Result<FileMeta> {
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err(Error("Expected raw file bytes".into()));
     };
@@ -156,7 +156,11 @@ pub fn save_file(db: State<Db>, request: tauri::ipc::Request<'_>) -> Result<File
             .map(percent_decode)
             .unwrap_or_default()
     };
-    db.import_file(bytes, &header("x-name"), &header("x-mime"))
+    let id = header("x-id");
+    let id_opt = if id.is_empty() { None } else { Some(id.as_str()) };
+    let meta = db.import_file_with_id(bytes, &header("x-name"), &header("x-mime"), id_opt)?;
+    crate::sync::schedule_file_sync(&app);
+    Ok(meta)
 }
 
 #[tauri::command(async)]
@@ -165,8 +169,10 @@ pub fn list_files(db: State<Db>) -> Result<Vec<FileMeta>> {
 }
 
 #[tauri::command(async)]
-pub fn update_file(db: State<Db>, id: String, patch: FilePatch) -> Result<FileMeta> {
-    db.update_file(&id, patch)
+pub fn update_file(app: AppHandle, db: State<Db>, id: String, patch: FilePatch) -> Result<FileMeta> {
+    let meta = db.update_file(&id, patch)?;
+    crate::sync::schedule_file_sync(&app);
+    Ok(meta)
 }
 
 #[tauri::command(async)]
@@ -629,11 +635,23 @@ pub fn data_info(app: AppHandle, db: State<Db>, place: State<Location>) -> Resul
             .unwrap_or(0)
     };
     let db_bytes = size("samata.db") + size("samata.db-wal") + size("thoughtdesk.db") + size("thoughtdesk.db-wal");
-    let mut file_bytes = 0;
+    let mut file_bytes = 0u64;
     if let Ok(entries) = std::fs::read_dir(&db.files_dir) {
         for e in entries.flatten() {
             if let Ok(m) = e.metadata() {
-                file_bytes += m.len();
+                if m.is_file() {
+                    file_bytes += m.len();
+                } else if m.is_dir() {
+                    if let Ok(sub) = std::fs::read_dir(e.path()) {
+                        for child in sub.flatten() {
+                            if let Ok(cm) = child.metadata() {
+                                if cm.is_file() {
+                                    file_bytes += cm.len();
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -735,10 +753,12 @@ pub fn sync_set_folder(app: AppHandle, db: State<Db>, folder: Option<String>) ->
 
 #[tauri::command(async)]
 pub fn sync_now(app: AppHandle, db: State<Db>, full: Option<bool>) -> Result<SyncStatus> {
-    let status = db.sync_now_mode(full.unwrap_or(false))?;
+    let full_mode = full.unwrap_or(false);
+    let status = db.sync_now_mode(full_mode)?;
     if status.pulled > 0 {
         let _ = app.emit("td-sync-applied", ());
     }
+    crate::sync::schedule_file_sync_mode(&app, full_mode);
     Ok(status)
 }
 

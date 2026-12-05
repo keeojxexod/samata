@@ -15,6 +15,8 @@
   import Value from './Value.svelte';
   import CellEditor, { type Move } from './CellEditor.svelte';
   import PropertyMenu from './PropertyMenu.svelte';
+  import { api } from '../api';
+  import { fileMenuItems } from '../file-actions';
   import { databases, type CellSet } from '../databases.svelte';
   import { colorVar } from '../colors';
   import { split } from '../split.svelte';
@@ -27,7 +29,7 @@
   import { CALC_LABELS, CALC_SHORT, EDITABLE, TYPES, TYPE_GROUPS, TYPE_GROUP_LABELS, calcsFor, checkboxText, typeInfo } from './schema';
   import { GUTTER, freezeEligibility, planFreeze } from './freeze';
   import { comboLabel } from '../shortcuts.svelte';
-  import { ALL_PAGES_DB_ID } from '../types';
+  import { ALL_PAGES_DB_ID, FILES_DB_ID } from '../types';
   import { t } from '../i18n';
   import { fmt } from '../i18n/format';
   import Rich from '../i18n/Rich.svelte';
@@ -57,6 +59,10 @@
   const c = $derived(view.config);
   const readOnly = $derived(databases.isReadOnly(dbId));
   function openRow(id: string) {
+    if (dbId === FILES_DB_ID) {
+      void api.openFile(id);
+      return;
+    }
     const target = databases.targetPageId(id);
     if (c.openInSidePanel) {
       split.show(target);
@@ -708,6 +714,12 @@
     );
   }
 
+  function rowMenu(e: MouseEvent, row: DbRow) {
+    if (dbId !== FILES_DB_ID) return;
+    e.preventDefault();
+    ui.openMenu({ x: e.clientX, y: e.clientY, items: fileMenuItems(row.id) });
+  }
+
   const groupedTypes = TYPE_GROUPS.map((g) => ({ g, items: TYPES.filter((info) => info.group === g && info.type !== 'title') }));
 </script>
 
@@ -724,6 +736,7 @@
     tabindex="-1"
     ondragover={(e) => onRowOver(e, row)}
     ondrop={onRowDrop}
+    oncontextmenu={(e) => rowMenu(e, row)}
   >
     <div class="gutter" class:pinned={pinned.pinned.length > 0} style:left="0px">
       {#if manual && !readOnly}

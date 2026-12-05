@@ -36,7 +36,7 @@
   import { OPS, ruleActive, ruleText, BACKLINKS_TO_CURRENT_PROP, PAGE_CONTENT_PROP } from "./query";
   import { option } from "./schema";
   import type { DbView, FilterRule, Property, ViewType } from "../types";
-  import { ALL_PAGES_DB_ID, TASKS_DB_ID } from "../types";
+  import { ALL_PAGES_DB_ID, TASKS_DB_ID, FILES_DB_ID } from "../types";
   import { t, type TextKey } from "../i18n";
   type Label = TextKey;
 
@@ -66,10 +66,34 @@
       ? store.allPagesMeta
       : id === TASKS_DB_ID
         ? store.tasksMeta
-        : store.byId.get(id),
+        : id === FILES_DB_ID
+          ? (store.byId.get(FILES_DB_ID) ?? {
+              id: FILES_DB_ID,
+              parentId: null,
+              title: t("common.views.files"),
+              icon: "files",
+              position: 0,
+              favorite: 0,
+              fullWidth: true,
+              showBacklinks: false,
+              createdAt: 0,
+              updatedAt: 0,
+              deletedAt: null,
+              tags: [],
+              kind: "database" as const,
+              sharedRoom: null,
+            })
+          : store.byId.get(id),
   );
   const readOnly = $derived(databases.isReadOnly(id));
-  const schema = $derived(databases.schemas[id] ?? (id === TASKS_DB_ID ? databases.tasksDefaultSchema : undefined));
+  const schema = $derived(
+    databases.schemas[id] ??
+      (id === TASKS_DB_ID
+        ? databases.tasksDefaultSchema
+        : id === FILES_DB_ID
+          ? databases.filesDefaultSchema
+          : undefined),
+  );
   const views = $derived(
     embedded && customViews && customViews.length
       ? customViews
@@ -312,7 +336,7 @@
   });
 
   function onTitleInput() {
-    if (!titleEl || id === ALL_PAGES_DB_ID) return;
+    if (!titleEl || id === ALL_PAGES_DB_ID || id === FILES_DB_ID) return;
     if (titleEl.textContent === "" && titleEl.innerHTML !== "")
       titleEl.innerHTML = "";
     store.update(id, {
@@ -321,7 +345,7 @@
   }
 
   function pickIcon(e: MouseEvent) {
-    if (id === ALL_PAGES_DB_ID || id === TASKS_DB_ID) return;
+    if (id === ALL_PAGES_DB_ID || id === TASKS_DB_ID || id === FILES_DB_ID) return;
     ui.pickIcon(
       e.currentTarget as Element,
       (emoji) => store.update(id, { icon: emoji }, { immediate: true }),
@@ -534,7 +558,7 @@
   }
 
   function onWindowKeydown(e: KeyboardEvent) {
-    if (embedded || id === ALL_PAGES_DB_ID || id === TASKS_DB_ID) return;
+    if (embedded || id === ALL_PAGES_DB_ID || id === TASKS_DB_ID || id === FILES_DB_ID) return;
     if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
     if (ui.hasOverlay()) return;
     const active = document.activeElement as HTMLElement | null;
@@ -638,7 +662,7 @@
     {:else}
       <header
         class="head"
-        class:has-icon={id === ALL_PAGES_DB_ID || id === TASKS_DB_ID || !!meta?.icon}
+        class:has-icon={id === ALL_PAGES_DB_ID || id === TASKS_DB_ID || id === FILES_DB_ID || !!meta?.icon}
       >
         {#if id === ALL_PAGES_DB_ID}
           <div class="db-icon static-icon" aria-hidden="true">
@@ -650,6 +674,11 @@
             <Icon name="check-square" size={32} />
           </div>
           <h1 class="title">{t("common.views.tasks")}</h1>
+        {:else if id === FILES_DB_ID}
+          <div class="db-icon static-icon" aria-hidden="true">
+            <Icon name="files" size={32} />
+          </div>
+          <h1 class="title">{t("common.views.files")}</h1>
         {:else}
           {#if meta?.icon}
             <button

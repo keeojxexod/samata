@@ -7,12 +7,13 @@
   import Value from './Value.svelte';
   import { split } from '../split.svelte';
   import { databases } from '../databases.svelte';
-  import { fileUrl, normalizeFileUrl } from '../api';
+  import { api, fileUrl, normalizeFileUrl } from '../api';
   import { library } from '../library.svelte';
   import { store } from '../store.svelte';
   import { ui } from '../ui.svelte';
   import { t } from '../i18n';
-  import type { DbRow, DbView, Property } from '../types';
+  import { FILES_DB_ID, type DbRow, type DbView, type Property } from '../types';
+  import { fileMenuItems } from '../file-actions';
 
   let {
     dbId,
@@ -51,6 +52,10 @@
 
   const picture = $derived.by(() => {
     if (cover === 'none') return null;
+    if (dbId === FILES_DB_ID) {
+      const f = library.byId.get(row.id);
+      return f && f.mime.startsWith('image/') && !f.missing ? fileUrl(f.stored) : null;
+    }
     if (cover === 'page') {
       const src = databases.cover(row);
       return src ? normalizeFileUrl(src) : null;
@@ -81,6 +86,10 @@
 
   function openRow() {
     if (editTitle) return;
+    if (dbId === FILES_DB_ID) {
+      void api.openFile(row.id);
+      return;
+    }
     if (view.config.openInSidePanel) {
       split.show(targetId);
     } else {
@@ -93,14 +102,17 @@
     ui.openMenu({
       x: e.clientX,
       y: e.clientY,
-      items: readOnly
-        ? [{ label: t('common.actions.open'), icon: 'expand', action: openRow }]
-        : [
-            { label: t('common.actions.open'), icon: 'expand', action: openRow },
-            { label: t('common.actions.duplicate'), icon: 'copy', action: () => void databases.duplicateRows([row.id]) },
-            { separator: true },
-            { label: t('common.actions.delete'), icon: 'trash', danger: true, action: () => void databases.deleteRows([row.id]) },
-          ],
+      items:
+        dbId === FILES_DB_ID
+          ? fileMenuItems(row.id)
+          : readOnly
+            ? [{ label: t('common.actions.open'), icon: 'expand', action: openRow }]
+            : [
+                { label: t('common.actions.open'), icon: 'expand', action: openRow },
+                { label: t('common.actions.duplicate'), icon: 'copy', action: () => void databases.duplicateRows([row.id]) },
+                { separator: true },
+                { label: t('common.actions.delete'), icon: 'trash', danger: true, action: () => void databases.deleteRows([row.id]) },
+              ],
     });
   }
 </script>

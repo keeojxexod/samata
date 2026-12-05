@@ -222,7 +222,16 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-<article class="page" class:full={meta?.fullWidth} class:daily={isDaily}>
+<article
+  class="page"
+  class:full={meta?.fullWidth}
+  class:daily={isDaily}
+  ondrop={(e) => {
+    if (e.defaultPrevented || !e.dataTransfer?.files?.length) return;
+    e.preventDefault();
+    editor?.insertDroppedFiles(Array.from(e.dataTransfer.files));
+  }}
+>
   <div class="head" class:has-icon={isDaily ? true : !!meta?.icon}>
     {#if isDaily}
       <span class="page-icon fixed-icon" aria-hidden="true"><PageIcon icon={dailyIcon} /></span>

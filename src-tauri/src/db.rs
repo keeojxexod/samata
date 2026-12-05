@@ -1577,7 +1577,11 @@ impl Db {
                     stored
                 };
                 if let Some(name) = stored {
-                    let _ = std::fs::remove_file(self.files_dir.join(name));
+                    let path = self.files_dir.join(name);
+                    let _ = std::fs::remove_file(&path);
+                    if let Some(parent) = path.parent().filter(|p| *p != self.files_dir) {
+                        let _ = std::fs::remove_dir(parent);
+                    }
                 }
                 Ok(())
             }
@@ -1616,7 +1620,11 @@ impl Db {
             stored
         };
         for name in stored {
-            let _ = std::fs::remove_file(self.files_dir.join(name));
+            let path = self.files_dir.join(name);
+            let _ = std::fs::remove_file(&path);
+            if let Some(parent) = path.parent().filter(|p| *p != self.files_dir) {
+                let _ = std::fs::remove_dir(parent);
+            }
         }
         Ok(())
     }

@@ -1,4 +1,8 @@
 {
+  "fields": {
+    "extension": "Extensión",
+    "size": "Tamaño"
+  },
   "kinds": {
     "image": "Imagen",
     "pdf": "PDF",
@@ -61,6 +65,8 @@
       "other": "Se añadieron {count} archivos"
     },
     "tooLarge": "“{name}” supera el límite de {limit}",
+    "copying": "Copiando…",
+    "addFailed": "No se pudo añadir “{name}”: {reason}",
     "trashTitle": "¿Mover a la papelera?",
     "trashInUse": {
       "one": "“{name}” se usa en {count} lugar. Seguirá funcionando allí hasta que vacíes la papelera.",

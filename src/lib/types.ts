@@ -4,6 +4,9 @@ export const ALL_PAGES_DB_ID = 'all-pages';
 /** System database ID for the built-in Tasks database. */
 export const TASKS_DB_ID = 'system-tasks';
 
+/** System database ID for the virtual Files database. */
+export const FILES_DB_ID = 'system-files';
+
 export interface PageMeta {
   id: string;
   parentId: string | null;

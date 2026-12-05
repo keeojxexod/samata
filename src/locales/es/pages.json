@@ -67,6 +67,9 @@
     "deleteSeries": "Eliminar serie"
   },
   "file": {
+    "viewChip": "Compacto",
+    "viewCard": "Tarjeta",
+    "viewImage": "Imagen",
     "renameTitle": "Renombrar archivo",
     "preview": "Vista previa",
     "getInfo": "Obtener información",

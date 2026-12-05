@@ -165,14 +165,55 @@ fn collect_alts(node: &serde_json::Value, out: &mut HashMap<String, String>) {
     }
 }
 
+/// Cleans a display name into a safe single-segment filename for disk storage.
+fn disk_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| if r#"<>:"/\|?*"#.contains(c) || c.is_control() { '_' } else { c })
+        .collect::<String>()
+        .trim_matches(|c: char| c.is_whitespace() || c == '.')
+        .chars()
+        .take(180)
+        .collect();
+    if cleaned.is_empty() {
+        return "file".to_string();
+    }
+    const RESERVED: [&str; 22] = [
+        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    ];
+    let stem = cleaned.split('.').next().unwrap_or("").to_ascii_uppercase();
+    if RESERVED.contains(&stem.as_str()) {
+        format!("_{cleaned}")
+    } else {
+        cleaned
+    }
+}
+
 impl Db {
-    /// Writes `bytes` into the library under a new name and records it.
+    /// Writes `bytes` into the library under `id/filename` and records it.
     pub fn import_file(&self, bytes: &[u8], name: &str, mime: &str) -> Result<FileMeta> {
+        self.import_file_with_id(bytes, name, mime, None)
+    }
+
+    /// Writes `bytes` into the library under `id/filename` (using a caller-supplied
+    /// valid UUID when present) and records it.
+    pub fn import_file_with_id(&self, bytes: &[u8], name: &str, mime: &str, id: Option<&str>) -> Result<FileMeta> {
+        let id = id
+            .filter(|s| uuid::Uuid::parse_str(s).is_ok())
+            .map(str::to_string)
+            .unwrap_or_else(new_id);
         let name = clean_name(name);
-        let stored = format!("{}.{}", uuid::Uuid::new_v4().simple(), extension(&name));
-        let mime = if mime.is_empty() || mime.len() > 100 { mime_for(&stored).to_string() } else { mime.to_string() };
-        std::fs::write(self.files_dir.join(&stored), bytes)?;
-        let id = new_id();
+        let disk = disk_name(&name);
+        let stored = format!("{id}/{disk}");
+        let mime = if mime.is_empty() || mime.len() > 100 { mime_for(&name).to_string() } else { mime.to_string() };
+        let dir = self.files_dir.join(&id);
+        std::fs::create_dir_all(&dir)?;
+        let path = dir.join(&disk);
+        if let Err(e) = std::fs::write(&path, bytes) {
+            let _ = std::fs::remove_dir(&dir);
+            return Err(e.into());
+        }
         let ts = now();
         let conn = self.conn();
         let inserted = conn.execute(
@@ -181,10 +222,39 @@ impl Db {
             params![id, name, stored, mime, bytes.len() as i64, ts],
         );
         if let Err(e) = inserted {
-            let _ = std::fs::remove_file(self.files_dir.join(&stored));
+            let _ = std::fs::remove_file(&path);
+            let _ = std::fs::remove_dir(&dir);
             return Err(e.into());
         }
         Ok(conn.query_row(&format!("SELECT {FILE_COLS} FROM files WHERE id = ?1"), [&id], file_from_row)?)
+    }
+
+    /// Updates `size` and `updated_at` in SQLite when a library file is modified on disk.
+    /// Returns `true` if a matching row was updated.
+    pub fn refresh_file_from_disk(&self, stored: &str) -> Result<bool> {
+        let path = self.files_dir.join(stored);
+        let Ok(meta) = std::fs::metadata(&path) else {
+            return Ok(false);
+        };
+        if !meta.is_file() {
+            return Ok(false);
+        }
+        let disk_size = meta.len() as i64;
+        let conn = self.conn();
+        let row: Option<(i64,)> = conn
+            .query_row("SELECT size FROM files WHERE stored = ?1", [stored], |r| Ok((r.get(0)?,)))
+            .optional()?;
+        let Some((db_size,)) = row else {
+            return Ok(false);
+        };
+        if db_size == disk_size {
+            return Ok(false);
+        }
+        conn.execute(
+            "UPDATE files SET size = ?1, updated_at = ?2 WHERE stored = ?3",
+            params![disk_size, now(), stored],
+        )?;
+        Ok(true)
     }
 
     /// All library files, trashed ones included. Sizes come from disk, since

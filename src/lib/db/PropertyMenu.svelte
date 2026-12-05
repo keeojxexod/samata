@@ -20,7 +20,7 @@
   import { NO_ROOM } from './freeze';
   import { t } from '../i18n';
   import { fmt } from '../i18n/format';
-  import { ALL_PAGES_DB_ID, TASKS_DB_ID } from '../types';
+  import { ALL_PAGES_DB_ID, TASKS_DB_ID, FILES_DB_ID } from '../types';
   import type { DbView, NumberFormat, Property, PropertyType, RollupFn, SelectOption } from '../types';
 
   let {
@@ -54,7 +54,7 @@
   let picking = $state(false);
   let nameInput = $state<HTMLInputElement>();
   const isTitle = $derived(prop.type === 'title');
-  const isSystemProp = $derived(dbId === ALL_PAGES_DB_ID || dbId === TASKS_DB_ID || prop.type === 'created' || prop.type === 'edited');
+  const isSystemProp = $derived(dbId === ALL_PAGES_DB_ID || dbId === TASKS_DB_ID || dbId === FILES_DB_ID || prop.type === 'created' || prop.type === 'edited');
 
   onMount(() => {
     nameInput?.focus();
@@ -183,7 +183,7 @@
   {:else}
     <div class="name-row">
       <span class="type-icon" data-tip={typeInfo(prop.type).label}><Icon name={typeInfo(prop.type).icon} size={15} /></span>
-      {#if dbId === ALL_PAGES_DB_ID || dbId === TASKS_DB_ID}
+      {#if dbId === ALL_PAGES_DB_ID || dbId === TASKS_DB_ID || dbId === FILES_DB_ID}
         <span class="pop-input" style="display:flex;align-items:center;padding:0 8px;font-weight:var(--fw-500);">{prop.name}</span>
       {:else}
         <input
@@ -389,7 +389,7 @@
         {/if}
       {/if}
     {/if}
-    {#if dbId !== ALL_PAGES_DB_ID && dbId !== TASKS_DB_ID}
+    {#if dbId !== ALL_PAGES_DB_ID && dbId !== TASKS_DB_ID && dbId !== FILES_DB_ID}
       <div class="pop-sep"></div>
       <button class="pop-item" onclick={() => insert(-1)}><Icon name="arrow-left" size={15} /><span class="grow">{t('dbEdit.property.insertLeft')}</span></button>
       <button class="pop-item" onclick={() => insert(1)}><Icon name="arrow-right" size={15} /><span class="grow">{t('dbEdit.property.insertRight')}</span></button>

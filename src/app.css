@@ -1789,7 +1789,7 @@ mark[data-color],
 }
 .prose .ProseMirror-selectednode img,
 .prose img.ProseMirror-selectednode {
-  outline: 2px solid var(--text);
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
 

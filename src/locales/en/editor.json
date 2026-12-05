@@ -136,6 +136,11 @@
       "keywords": "picture photo upload png jpg",
       "@keywords": "words that also find “Image” in the / menu, separated by spaces (never shown). Keep png and jpg (file types)"
     },
+    "attachFiles": {
+      "title": "Attach files…",
+      "description": "Upload files from disk into the Files database",
+      "keywords": "upload attach disk add files"
+    },
     "file": {
       "title": "File",
       "@title": "a kind of block in the / menu: a file attached from the file library (a noun)",

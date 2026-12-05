@@ -113,6 +113,9 @@
     "@deleteSeries": "menu command on a repeating event: moves the event with all its dates to the Trash"
   },
   "file": {
+    "viewChip": "Compact",
+    "viewCard": "Card",
+    "viewImage": "Image",
     "renameTitle": "Rename File",
     "@renameTitle": "title of the dialog that changes a file's name",
     "preview": "Preview",

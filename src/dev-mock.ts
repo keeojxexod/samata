@@ -1393,8 +1393,8 @@ mockIPC((cmd, payload) => {
     const bytes = args as Uint8Array;
     const name = decodeURIComponent(options?.headers?.['x-name'] ?? 'Untitled');
     const mime = decodeURIComponent(options?.headers?.['x-mime'] ?? '') || 'application/octet-stream';
-    const ext = name.includes('.') ? name.split('.').pop()!.toLowerCase() : 'bin';
-    const stored = `${crypto.randomUUID().replace(/-/g, '')}.${ext}`;
+    const id = options?.headers?.['x-id'] || crypto.randomUUID();
+    const stored = `${id}/${name}`;
     blobs[stored] = await new Promise<string>((resolve) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result as string);
@@ -1402,7 +1402,7 @@ mockIPC((cmd, payload) => {
     });
     persistBlobs();
     const ts = Date.now();
-    const meta: FileMeta = { id: crypto.randomUUID(), name, stored, mime, size: bytes.byteLength, createdAt: ts, updatedAt: ts, deletedAt: null, missing: false, tags: [] };
+    const meta: FileMeta = { id, name, stored, mime, size: bytes.byteLength, createdAt: ts, updatedAt: ts, deletedAt: null, missing: false, tags: [] };
     planner.files.push(meta);
     persistPlanner();
     return meta;

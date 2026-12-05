@@ -2,6 +2,7 @@ import { Node, mergeAttributes } from '@tiptap/core';
 import { mount, unmount } from 'svelte';
 import ItemChip from './ItemChip.svelte';
 import { clock } from '../clock.svelte';
+import { switchFileNodeView, type FileViewMode } from '../file-actions';
 import { pageDisplayTitle } from '../dates';
 import { t } from '../i18n';
 import { library } from '../library.svelte';
@@ -20,12 +21,20 @@ export function titleOf(id: string, kind: MentionKind = 'page'): string {
 }
 
 function chipView(block: boolean) {
-  return ({ node }: { node: { attrs: Record<string, any> } }) => {
+  return ({ node, editor, getPos }: { node: { attrs: Record<string, any> }; editor: any; getPos: () => number | undefined }) => {
     const dom = document.createElement(block ? 'div' : 'span');
     dom.className = block ? 'page-link' : 'page-mention';
     dom.contentEditable = 'false';
     const { id, kind, date } = node.attrs as { id: string; kind: MentionKind; date?: string | null };
-    const chip = mount(ItemChip, { target: dom, props: { id, kind: kind ?? 'page', block, date: date ?? undefined } });
+    const onSwitchView =
+      kind === 'file'
+        ? (mode: FileViewMode) => {
+            const pos = getPos();
+            const file = library.byId.get(id);
+            if (typeof pos === 'number' && file) switchFileNodeView(editor, pos, file, mode);
+          }
+        : undefined;
+    const chip = mount(ItemChip, { target: dom, props: { id, kind: kind ?? 'page', block, date: date ?? undefined, onSwitchView } });
     return {
       dom,
       update: (updated: { type: { name: string }; attrs: Record<string, any> }) =>

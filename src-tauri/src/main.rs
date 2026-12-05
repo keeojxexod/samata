@@ -90,6 +90,7 @@ fn main() {
                 sync::update_folder_watcher(app.handle(), status.folder.as_deref());
             }
             tray::init(app.handle())?;
+            files::watch_files_dir(app.handle());
 
             let handle = app.handle().clone();
             std::thread::spawn(move || {

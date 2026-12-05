@@ -1,6 +1,7 @@
 import { Node, mergeAttributes } from '@tiptap/core';
 import { mount, unmount } from 'svelte';
 import FileCard from './FileCard.svelte';
+import { switchFileNodeView, type FileViewMode } from '../file-actions';
 import { t } from '../i18n';
 import { library } from '../library.svelte';
 
@@ -26,12 +27,17 @@ export const FileBlock = Node.create({
   renderText: ({ node }) => library.byId.get(node.attrs.id)?.name ?? t('blocks.file.fallbackName'),
 
   addNodeView() {
-    return ({ node }) => {
+    return ({ node, editor, getPos }) => {
       const dom = document.createElement('div');
       dom.className = 'file-block';
       dom.contentEditable = 'false';
       const id = node.attrs.id as string;
-      const card = mount(FileCard, { target: dom, props: { id } });
+      const onSwitchView = (mode: FileViewMode) => {
+        const pos = getPos();
+        const file = library.byId.get(id);
+        if (typeof pos === 'number' && file) switchFileNodeView(editor, pos, file, mode);
+      };
+      const card = mount(FileCard, { target: dom, props: { id, onSwitchView } });
       return {
         dom,
         update: (updated) => updated.type.name === 'fileBlock' && updated.attrs.id === id,

@@ -1,4 +1,8 @@
 {
+  "fields": {
+    "extension": "Extension",
+    "size": "Size"
+  },
   "kinds": {
     "image": "Image",
     "@image": "the kind of a file (a photo or picture): shown beside its size in the Files view, as its Kind in the file's details, and under its name in search and @-mentions",
@@ -96,6 +100,10 @@
     "@addedFiles": "message after several files were added to the library at once",
     "tooLarge": "“{name}” is larger than {limit}",
     "@tooLarge": "message when a file is too big to add; {name} is the file's name, {limit} the largest size allowed, like 250 MB",
+    "copying": "Copying…",
+    "@copying": "shown on a file card while its bytes are being copied into the library",
+    "addFailed": "Couldn’t add “{name}”: {reason}",
+    "@addFailed": "error toast when copying a file into the library fails; {name} is the file name, {reason} is the error message",
     "trashTitle": "Move to Trash?",
     "trashInUse": {
       "one": "“{name}” is used in {count} place. It keeps working there until you empty the Trash.",

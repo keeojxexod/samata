@@ -9,7 +9,7 @@ import { ui } from '../ui.svelte';
 import { databases, VIEW_NAMES, createDefaultView, ALL_PAGES_DB_ID, TASKS_DB_ID } from '../databases.svelte';
 import { shortId } from '../db/schema';
 import type { DbView } from '../types';
-import { insertFiles, insertImage, pickImageFile } from './images';
+import { insertFiles } from './images';
 import { rank, suggestionRenderer, slashPluginKey, shouldShowSuggestion, type MenuEntry } from './suggestion.svelte';
 import { iconText } from '../page-icon';
 import { searchText, t } from '../i18n';
@@ -167,18 +167,6 @@ const ITEMS: (MenuEntry & { group: SlashGroup })[] = [
     icon: 'table',
     keywords: searchText('editor.slash.table.title', 'editor.slash.table.keywords'),
     run: (e, r) => clear(e, r).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
-  },
-  {
-    id: 'image',
-    group: 'media',
-    title: t('editor.slash.image.title'),
-    description: t('editor.slash.image.description'),
-    icon: 'image',
-    keywords: searchText('editor.slash.image.title', 'editor.slash.image.keywords'),
-    run: (e, r) => {
-      clear(e, r).run();
-      void pickImageFile().then((file) => file && insertImage(e, file));
-    },
   },
   {
     id: 'file',

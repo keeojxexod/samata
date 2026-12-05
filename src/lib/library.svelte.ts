@@ -1,5 +1,6 @@
 /** The file library: imports, previews, renames and trash for files. */
 
+import { SvelteMap } from 'svelte/reactivity';
 import { api, fileUrl } from './api';
 import { t, type TextKey } from './i18n';
 import { planner } from './planner.svelte';
@@ -92,8 +93,17 @@ export function pickFiles({ multiple = true, accept = '' } = {}): Promise<File[]
   });
 }
 
+export interface PendingUpload {
+  id: string;
+  name: string;
+  size: number;
+  mime: string;
+}
+
 class Library {
   files = $state<FileMeta[]>([]);
+  /** Files currently being copied into the library, keyed by their pre-assigned id. */
+  pending = new SvelteMap<string, PendingUpload>();
   /** File id → ids of live pages that show or link to it. */
   usage = $state.raw<Record<string, string[]>>({});
   loaded = $state(false);
@@ -138,23 +148,56 @@ class Library {
     }
   }
 
-  /** Copies files into the library. Returns the ones that made it. */
-  async add(files: File[]): Promise<FileMeta[]> {
-    const added: FileMeta[] = [];
+  /**
+   * Registers files as pending uploads immediately and copies them in the background.
+   * Continues running even if the user navigates to another page.
+   */
+  upload(
+    files: File[],
+    onItem?: (res: { id: string; meta?: FileMeta; error?: unknown }) => void,
+  ): { items: PendingUpload[]; done: Promise<FileMeta[]> } {
+    const items: { entry: PendingUpload; file: File }[] = [];
     for (const file of files) {
       if (file.size > MAX_BYTES) {
         ui.toast(t('library.files.tooLarge', { name: file.name, limit: t('common.units.megabytes', { size: MAX_MB }) }));
         continue;
       }
-      try {
-        const meta = await api.saveFile(file, file.name || t('common.untitled'));
-        this.files.push(meta);
-        added.push(meta);
-      } catch (e) {
-        ui.error(e);
-      }
+      const id = crypto.randomUUID();
+      const entry: PendingUpload = {
+        id,
+        name: file.name || t('common.untitled'),
+        size: file.size,
+        mime: file.type,
+      };
+      this.pending.set(id, entry);
+      items.push({ entry, file });
     }
-    return added;
+
+    const done = (async () => {
+      const added: FileMeta[] = [];
+      for (const { entry, file } of items) {
+        try {
+          const meta = await api.saveFile(file, entry.name, entry.id);
+          this.files.push(meta);
+          this.pending.delete(entry.id);
+          added.push(meta);
+          onItem?.({ id: entry.id, meta });
+        } catch (e) {
+          this.pending.delete(entry.id);
+          const reason = typeof e === 'string' ? e : e instanceof Error ? e.message : t('app.somethingWentWrong');
+          ui.toast(t('library.files.addFailed', { name: entry.name, reason }));
+          onItem?.({ id: entry.id, error: e });
+        }
+      }
+      return added;
+    })();
+
+    return { items: items.map((x) => x.entry), done };
+  }
+
+  /** Copies files into the library. Returns the ones that made it. */
+  async add(files: File[]): Promise<FileMeta[]> {
+    return this.upload(files).done;
   }
 
   /** Pages and assignments that use a file. */
@@ -192,7 +235,6 @@ class Library {
     }
     try {
       f.deletedAt = await api.trashItem('files', id);
-      if (ui.filePreview === id) ui.filePreview = null;
       ui.toast(t('library.files.movedToTrash', { name: f.name }), { label: t('common.actions.undo'), run: () => void this.restore(id) });
     } catch (e) {
       ui.error(e);
@@ -221,7 +263,7 @@ class Library {
 
   preview(id: string) {
     if (this.byId.get(id)?.deletedAt) return;
-    ui.filePreview = id;
+    void this.open(id);
   }
 
   async open(id: string) {

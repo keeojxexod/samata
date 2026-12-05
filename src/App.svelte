@@ -30,7 +30,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { ui } from "./lib/ui.svelte";
   import type { Page } from "./lib/types";
-  import { ALL_PAGES_DB_ID, TASKS_DB_ID } from "./lib/types";
+  import { ALL_PAGES_DB_ID, TASKS_DB_ID, FILES_DB_ID } from "./lib/types";
   import Sidebar from "./lib/components/Sidebar.svelte";
   import TitleBar from "./lib/components/TitleBar.svelte";
   import PageView from "./lib/components/PageView.svelte";
@@ -55,9 +55,7 @@
   import HomeView from "./lib/views/HomeView.svelte";
   import TagView from "./lib/views/TagView.svelte";
   import CalendarView from "./lib/views/CalendarView.svelte";
-  import FilesView from "./lib/views/FilesView.svelte";
   import EventSheet from "./lib/sheets/EventSheet.svelte";
-  import FilePreview from "./lib/sheets/FilePreview.svelte";
   import ImportSheet from "./lib/sheets/ImportSheet.svelte";
   import { databases } from "./lib/databases.svelte";
   import DatabaseView from "./lib/db/DatabaseView.svelte";
@@ -400,6 +398,9 @@
       unlistenSync = await listen("td-sync-applied", () => {
         void sync.applyRemoteUpdates();
       }).catch(() => undefined);
+      void listen("td-files-changed", () => {
+        void library.load();
+      }).catch(() => undefined);
       unlistenTrayHide = await listen("td-tray-hidden", () => {
         window.dispatchEvent(new Event("td:flush"));
         void flushAll();
@@ -527,7 +528,7 @@
           label: t("common.actions.show"),
           run: () =>
             added.length === 1
-              ? library.preview(added[0].id)
+              ? library.open(added[0].id)
               : store.go("files"),
         },
       );
@@ -610,9 +611,9 @@
           {:else}
             <LoadingSkeleton compact />
           {/if}
-        {:else if store.view === "files"}
-          {#if library.loaded}
-            <FilesView />
+        {:else if store.view === "files" || (store.view === "page" && store.currentId === FILES_DB_ID)}
+          {#if databases.loaded && library.loaded}
+            <DatabaseView id={FILES_DB_ID} />
           {:else}
             <LoadingSkeleton compact />
           {/if}
@@ -698,9 +699,6 @@
 {/if}
 {#if ui.eventSheet}
   {#key ui.eventSheet}<EventSheet sheet={ui.eventSheet} />{/key}
-{/if}
-{#if ui.filePreview}
-  {#key ui.filePreview}<FilePreview id={ui.filePreview} />{/key}
 {/if}
 {#if ui.newDatabase}<NewDatabaseSheet
     parentId={ui.newDatabase.parentId}

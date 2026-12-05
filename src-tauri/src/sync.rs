@@ -354,6 +354,29 @@ fn is_relevant_peer_event(paths: &[PathBuf], my_device: &str) -> bool {
 }
 
 /// Starts or replaces the OS filesystem watcher for the configured sync folder.
+pub fn schedule_file_sync<R: Runtime>(app: &AppHandle<R>) {
+    schedule_file_sync_mode(app, false);
+}
+
+pub fn schedule_file_sync_mode<R: Runtime>(app: &AppHandle<R>, full: bool) {
+    let app_handle = app.clone();
+    std::thread::spawn(move || {
+        let db = app_handle.state::<Db>();
+        let folder = {
+            let conn = db.conn();
+            meta_get(&conn, "sync_folder").ok().flatten().filter(|s| !s.is_empty())
+        };
+        let Some(folder) = folder else { return };
+        let root = PathBuf::from(folder);
+        if !root.is_dir() {
+            return;
+        }
+        if matches!(db.sync_files_with_folder(&root, full), Ok(true)) {
+            let _ = app_handle.emit("td-files-changed", ());
+        }
+    });
+}
+
 pub fn update_folder_watcher<R: Runtime>(app: &AppHandle<R>, folder: Option<&str>) {
     let target = folder
         .map(str::trim)
@@ -532,6 +555,144 @@ impl Db {
         let mut status = self.sync_with_transport_mode(&FolderTransport { root }, full)?;
         status.folder = Some(folder);
         Ok(status)
+    }
+
+    /// Synchronizes library files with `sync_root` in the background (push & pull
+    /// by latest `updated_at`). Returns `true` if any local file was updated.
+    pub fn sync_files_with_folder(&self, sync_root: &Path, full: bool) -> Result<bool> {
+        #[derive(Serialize, Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct SyncedFileMeta {
+            id: String,
+            name: String,
+            stored: String,
+            mime: String,
+            size: i64,
+            created_at: i64,
+            updated_at: i64,
+            deleted_at: Option<i64>,
+        }
+
+        let meta_dir = sync_root.join("files_meta");
+        let files_sync_dir = sync_root.join("files");
+        std::fs::create_dir_all(&meta_dir)?;
+        std::fs::create_dir_all(&files_sync_dir)?;
+
+        let mut changed = false;
+
+        // 1. Pull newer files from sync_root/files_meta
+        if let Ok(entries) = std::fs::read_dir(&meta_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                    continue;
+                }
+                let Ok(raw) = std::fs::read_to_string(&path) else { continue };
+                let Ok(remote) = serde_json::from_str::<SyncedFileMeta>(&raw) else { continue };
+                if !crate::files::is_valid_stored(&remote.stored) {
+                    continue;
+                }
+                let local_updated: Option<i64> = {
+                    let conn = self.conn();
+                    conn.query_row("SELECT updated_at FROM files WHERE id = ?1", [&remote.id], |r| r.get(0))
+                        .optional()?
+                };
+                if local_updated.is_some_and(|t| t >= remote.updated_at) {
+                    continue;
+                }
+                if remote.deleted_at.is_none() {
+                    let src = files_sync_dir.join(&remote.stored);
+                    if !src.is_file() {
+                        continue;
+                    }
+                    let dst = self.files_dir.join(&remote.stored);
+                    if let Some(parent) = dst.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    let tmp = dst.with_extension("tmp");
+                    if std::fs::copy(&src, &tmp).is_ok() {
+                        let _ = std::fs::rename(&tmp, &dst);
+                    }
+                }
+                let conn = self.conn();
+                conn.execute(
+                    "INSERT INTO files (id, name, stored, mime, size, created_at, updated_at, deleted_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                     ON CONFLICT(id) DO UPDATE SET
+                       name = excluded.name,
+                       stored = excluded.stored,
+                       mime = excluded.mime,
+                       size = excluded.size,
+                       updated_at = excluded.updated_at,
+                       deleted_at = excluded.deleted_at",
+                    params![
+                        remote.id,
+                        remote.name,
+                        remote.stored,
+                        remote.mime,
+                        remote.size,
+                        remote.created_at,
+                        remote.updated_at,
+                        remote.deleted_at
+                    ],
+                )?;
+                changed = true;
+            }
+        }
+
+        // 2. Push local files that are newer or missing in sync_root
+        let local_files = self.list_files()?;
+        for f in local_files {
+            if !crate::files::is_valid_stored(&f.stored) {
+                continue;
+            }
+            let meta_path = meta_dir.join(format!("{}.json", f.id));
+            let remote_updated = std::fs::read_to_string(&meta_path)
+                .ok()
+                .and_then(|s| serde_json::from_str::<SyncedFileMeta>(&s).ok())
+                .map(|m| m.updated_at);
+            let dst_file = files_sync_dir.join(&f.stored);
+            let needs_push = full
+                || remote_updated.is_none_or(|t| f.updated_at > t)
+                || (f.deleted_at.is_none() && !dst_file.is_file());
+            if !needs_push {
+                continue;
+            }
+            if f.deleted_at.is_none() {
+                let src = self.files_dir.join(&f.stored);
+                if src.is_file() {
+                    if let Some(parent) = dst_file.parent() {
+                        let _ = std::fs::create_dir_all(parent);
+                    }
+                    let tmp = dst_file.with_extension("tmp");
+                    if std::fs::copy(&src, &tmp).is_err() {
+                        continue;
+                    }
+                    if std::fs::rename(&tmp, &dst_file).is_err() {
+                        let _ = std::fs::remove_file(&tmp);
+                        continue;
+                    }
+                }
+            }
+            let payload = SyncedFileMeta {
+                id: f.id.clone(),
+                name: f.name,
+                stored: f.stored,
+                mime: f.mime,
+                size: f.size,
+                created_at: f.created_at,
+                updated_at: f.updated_at,
+                deleted_at: f.deleted_at,
+            };
+            if let Ok(json) = serde_json::to_string(&payload) {
+                let tmp_meta = meta_path.with_extension("tmp");
+                if std::fs::write(&tmp_meta, json).is_ok() {
+                    let _ = std::fs::rename(&tmp_meta, &meta_path);
+                }
+            }
+        }
+
+        Ok(changed)
     }
 
     pub fn sync_with_transport(&self, transport: &dyn SyncTransport) -> Result<SyncStatus> {

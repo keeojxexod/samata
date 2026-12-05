@@ -20,7 +20,7 @@
   import { t } from '../i18n';
   import { FDate, FormulaError, formatDateValue as fDate } from './formula';
   import { formatDateValue, formatNumber, option } from './schema';
-  import { TASKS_DB_ID, type DateValue, type DbRow, type Property } from '../types';
+  import { FILES_DB_ID, TASKS_DB_ID, type DateValue, type DbRow, type Property } from '../types';
 
   let {
     dbId,
@@ -95,6 +95,9 @@
       {@const statusProp = databases.prop(dbId, 'status')}
       {@const statusOpt = statusProp ? option(statusProp, row.cells.status) : null}
       <span class="glyph"><StatusIcon id={statusOpt?.id ?? 'todo'} group={statusOpt?.group ?? 'todo'} color={statusOpt?.color} size={14} /></span>
+      <span class="t">{typeof v === 'string' ? v : ''}</span>
+    {:else if dbId === FILES_DB_ID}
+      <span class="glyph"><Icon name="file" size={14} /></span>
       <span class="t">{typeof v === 'string' ? v : ''}</span>
     {:else}
       {#if page?.icon}

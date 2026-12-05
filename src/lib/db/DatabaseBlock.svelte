@@ -2,7 +2,7 @@
   /** A database inside a page (the editor block's contents). */
   import Icon from '../components/Icon.svelte';
   import DatabaseView from './DatabaseView.svelte';
-  import { databases, VIEW_NAMES, createDefaultView, ALL_PAGES_DB_ID, TASKS_DB_ID } from '../databases.svelte';
+  import { databases, VIEW_NAMES, createDefaultView, ALL_PAGES_DB_ID, TASKS_DB_ID, FILES_DB_ID } from '../databases.svelte';
   import { store } from '../store.svelte';
   import { t } from '../i18n';
   import { shortId } from './schema';
@@ -31,7 +31,24 @@
       ? store.allPagesMeta
       : id === TASKS_DB_ID
         ? store.tasksMeta
-        : store.byId.get(id),
+        : id === FILES_DB_ID
+          ? (store.byId.get(FILES_DB_ID) ?? {
+              id: FILES_DB_ID,
+              parentId: null,
+              title: t('common.views.files'),
+              icon: 'files',
+              position: 0,
+              favorite: 0,
+              fullWidth: true,
+              showBacklinks: false,
+              createdAt: 0,
+              updatedAt: 0,
+              deletedAt: null,
+              tags: [],
+              kind: 'database' as const,
+              sharedRoom: null,
+            })
+          : store.byId.get(id),
   );
 
   // Initialize independent views if the block does not have its own views yet:
@@ -48,7 +65,7 @@
 
 {#if !databases.loaded}
   <div class="gone">{t('common.loading')}</div>
-{:else if (!meta && id !== ALL_PAGES_DB_ID && id !== TASKS_DB_ID) || !databases.isDatabase(id)}
+{:else if (!meta && id !== ALL_PAGES_DB_ID && id !== TASKS_DB_ID && id !== FILES_DB_ID) || !databases.isDatabase(id)}
   <div class="gone"><Icon name="database" size={15} /> {t('dbTable.block.deleted')}</div>
 {:else if meta?.deletedAt}
   <div class="gone">

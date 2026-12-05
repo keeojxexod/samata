@@ -1,8 +1,13 @@
 /** Context menu for a library file, shared by Files, previews and pages. */
 
-import { library, previewable } from './library.svelte';
+import type { Editor } from '@tiptap/core';
+import { fileUrl } from './api';
+import { library } from './library.svelte';
 import { ui, type MenuItem } from './ui.svelte';
 import { t } from './i18n';
+import type { FileMeta } from './types';
+
+export type FileViewMode = 'chip' | 'card' | 'image';
 
 export async function renameFile(id: string) {
   const f = library.byId.get(id);
@@ -11,19 +16,83 @@ export async function renameFile(id: string) {
   if (res) await library.rename(id, res.value);
 }
 
-export function fileMenuItems(id: string, { preview = true } = {}): MenuItem[] {
+export function fileMenuItems(id: string): MenuItem[] {
   const f = library.byId.get(id);
   if (!f) return [];
-  const items: MenuItem[] = [];
-  if (preview) items.push({ label: previewable(f) ? t('pages.file.preview') : t('pages.file.getInfo'), icon: 'eye', action: () => library.preview(id) });
-  items.push(
+  return [
     { label: t('pages.file.openInDefaultApp'), icon: 'external', disabled: f.missing, action: () => void library.open(id) },
     { label: t('pages.showInFolder'), icon: 'folder', disabled: f.missing, action: () => void library.reveal(id) },
-    { label: t('pages.file.saveCopy'), icon: 'download', disabled: f.missing, action: () => void library.saveCopy(id) },
-    { separator: true },
-    { label: t('pages.file.renameMenu'), icon: 'pencil', action: () => void renameFile(id) },
     { separator: true },
     { label: t('common.actions.moveToTrash'), icon: 'trash', danger: true, action: () => void library.trash(id) },
-  );
-  return items;
+  ];
+}
+
+export function editorFileMenuItems(
+  id: string,
+  currentView: FileViewMode,
+  onSwitch: (view: FileViewMode) => void,
+): MenuItem[] {
+  const f = library.byId.get(id);
+  if (!f) return [];
+  const viewItems: MenuItem[] = [
+    { label: t('pages.file.viewChip'), icon: 'tag', checked: currentView === 'chip', action: () => onSwitch('chip') },
+    { label: t('pages.file.viewCard'), icon: 'file', checked: currentView === 'card', action: () => onSwitch('card') },
+  ];
+  if (f.mime.startsWith('image/')) {
+    viewItems.push({ label: t('pages.file.viewImage'), icon: 'image', checked: currentView === 'image', action: () => onSwitch('image') });
+  }
+  return [...viewItems, { separator: true }, ...fileMenuItems(id)];
+}
+
+/** Switches a file reference node in the editor between chip, card, and image. */
+export function switchFileNodeView(editor: Editor, pos: number, file: FileMeta, target: FileViewMode) {
+  if (editor.isDestroyed) return;
+  const { state } = editor;
+  const node = state.doc.nodeAt(pos);
+  if (!node) return;
+
+  if (target === 'chip') {
+    if (node.type.name === 'mention') return;
+    editor
+      .chain()
+      .focus()
+      .insertContentAt(
+        { from: pos, to: pos + node.nodeSize },
+        { type: 'paragraph', content: [{ type: 'mention', attrs: { id: file.id, kind: 'file' } }] },
+      )
+      .run();
+    return;
+  }
+
+  const blockNode =
+    target === 'image'
+      ? { type: 'image', attrs: { src: fileUrl(file.stored), alt: file.name.replace(/\.[^.]+$/, '') } }
+      : { type: 'fileBlock', attrs: { id: file.id } };
+
+  if (node.type.name === 'mention') {
+    const $pos = state.doc.resolve(pos);
+    const parent = $pos.parent;
+    const onlyThisMention =
+      parent.type.name === 'paragraph' &&
+      parent.content.content.every((c) => c === node || (c.isText && !c.text?.trim()));
+    if (onlyThisMention) {
+      const from = $pos.before();
+      const to = $pos.after();
+      editor.chain().focus().insertContentAt({ from, to }, blockNode).run();
+    } else {
+      const after = $pos.after();
+      editor
+        .chain()
+        .focus()
+        .deleteRange({ from: pos, to: pos + node.nodeSize })
+        .insertContentAt(after - node.nodeSize, blockNode)
+        .run();
+    }
+    return;
+  }
+
+  if ((target === 'card' && node.type.name === 'fileBlock') || (target === 'image' && node.type.name === 'image')) {
+    return;
+  }
+  editor.chain().focus().insertContentAt({ from: pos, to: pos + node.nodeSize }, blockNode).run();
 }

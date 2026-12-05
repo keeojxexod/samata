@@ -86,12 +86,12 @@ export const api = {
   dataFolderReset: () => invoke<void>('data_folder_reset'),
 
   /** Adds a file to the library (bytes are copied into the data folder). */
-  async saveFile(file: Blob, name: string): Promise<FileMeta> {
+  async saveFile(file: Blob, name: string, id?: string): Promise<FileMeta> {
     const bytes = new Uint8Array(await file.arrayBuffer());
     // Header values must be ASCII, so the name travels percent-encoded.
-    return invoke<FileMeta>('save_file', bytes, {
-      headers: { 'x-name': encodeURIComponent(name), 'x-mime': encodeURIComponent(file.type) },
-    });
+    const headers: Record<string, string> = { 'x-name': encodeURIComponent(name), 'x-mime': encodeURIComponent(file.type) };
+    if (id) headers['x-id'] = id;
+    return invoke<FileMeta>('save_file', bytes, { headers });
   },
   listFiles: () => invoke<FileMeta[]>('list_files'),
   updateFile: (id: string, patch: { name?: string }) => invoke<FileMeta>('update_file', { id, patch }),
@@ -213,9 +213,15 @@ export function fileUrl(name: string): string {
   return convertFileSrc(name, 'tdfile');
 }
 
-/** The stored name a library file URL points to, or null for any other address. */
+/** The stored path a library file URL points to, or null for any other address. */
 export function storedName(src: string): string | null {
-  return /^(?:https?:\/\/tdfile\.localhost\/|tdfile:\/\/localhost\/)([A-Za-z0-9.]+)$/.exec(src)?.[1] ?? null;
+  const m = /^(?:https?:\/\/tdfile\.localhost\/|tdfile:\/\/localhost\/)(.+)$/.exec(src);
+  if (!m) return null;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return m[1];
+  }
 }
 
 /** Rewrites stored file URLs for the current platform's URL scheme. */

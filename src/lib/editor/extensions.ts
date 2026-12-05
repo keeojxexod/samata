@@ -9,6 +9,8 @@ import { TableKit } from '@tiptap/extension-table';
 import Image from '@tiptap/extension-image';
 import Typography from '@tiptap/extension-typography';
 import { openUrl } from '@tauri-apps/plugin-opener';
+import { editorFileMenuItems, switchFileNodeView } from '../file-actions';
+import { library } from '../library.svelte';
 
 /**
  * Typography extension with non-undoable quotes so backspacing immediately
@@ -145,10 +147,45 @@ const LinkOpener = Extension.create({
 /** Pictures from the web shown here since the app started (see SharedImage). */
 const shownRemote = new Set<string>();
 
+const LibraryImage = Image.extend({
+  addProseMirrorPlugins() {
+    const editor = this.editor;
+    return [
+      ...(this.parent?.() ?? []),
+      new Plugin({
+        key: new PluginKey('libraryImageContextMenu'),
+        props: {
+          handleDOMEvents: {
+            contextmenu(view, event) {
+              const target = event.target as HTMLElement | null;
+              if (!target || target.tagName !== 'IMG') return false;
+              const src = target.getAttribute('src') ?? '';
+              const stored = storedName(src);
+              if (!stored) return false;
+              const file = library.files.find((f) => f.stored === stored && !f.deletedAt);
+              if (!file) return false;
+              const pos = view.posAtDOM(target, 0);
+              const node = view.state.doc.nodeAt(pos);
+              if (!node || node.type.name !== 'image') return false;
+              event.preventDefault();
+              ui.openMenu({
+                x: event.clientX,
+                y: event.clientY,
+                items: editorFileMenuItems(file.id, 'image', (mode) => switchFileNodeView(editor, pos, file, mode)),
+              });
+              return true;
+            },
+          },
+        },
+      }),
+    ];
+  },
+});
+
 /** In a page written together, a picture from a web address waits for a
  *  click: the other person may have put it there, and loading it tells that
  *  site your IP address. Pictures from the library load as usual. */
-const SharedImage = Image.extend({
+const SharedImage = LibraryImage.extend({
   addNodeView() {
     const parent = this.parent?.();
     return (props) => {
@@ -261,7 +298,7 @@ export function buildExtensions(handle: BlockHandleOptions, ydoc?: YDoc, collab?
     DetailsContent,
     ToggleEnter,
     TableKit.configure({ table: { resizable: true, cellMinWidth: 80 } }),
-    (collab ? SharedImage : Image).configure({
+    (collab ? SharedImage : LibraryImage).configure({
       inline: false,
       allowBase64: false,
       // A page of hundreds of photos only loads and decodes what's on screen.

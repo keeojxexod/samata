@@ -142,8 +142,17 @@ impl Db {
         let files = dir.join("files");
         std::fs::create_dir_all(&files)?;
         for entry in std::fs::read_dir(&self.files_dir)?.flatten() {
-            if entry.file_type()?.is_file() {
+            let ft = entry.file_type()?;
+            if ft.is_file() {
                 std::fs::copy(entry.path(), files.join(entry.file_name()))?;
+            } else if ft.is_dir() {
+                let sub = files.join(entry.file_name());
+                std::fs::create_dir_all(&sub)?;
+                for child in std::fs::read_dir(entry.path())?.flatten() {
+                    if child.file_type()?.is_file() {
+                        std::fs::copy(child.path(), sub.join(child.file_name()))?;
+                    }
+                }
             }
         }
         Ok(())

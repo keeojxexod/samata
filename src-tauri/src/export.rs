@@ -49,7 +49,7 @@ impl Export {
             }
             match (&entry.text, &entry.stored) {
                 (Some(text), _) => std::fs::write(&path, text)?,
-                (None, Some(stored)) if crate::files::is_valid_name(stored) => {
+                (None, Some(stored)) if crate::files::is_valid_stored(stored) => {
                     let from = files_dir.join(stored);
                     if from.is_file() {
                         std::fs::copy(&from, &path)?;

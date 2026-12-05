@@ -11,6 +11,7 @@
   import type { Page, PagePatch, DbView } from '../types';
   import { databases, VIEW_NAMES, createDefaultView } from '../databases.svelte';
   import { shortId } from '../db/schema';
+  import { insertUploads } from './images';
   import { blockMenuItems } from './blocks';
   import { buildExtensions } from './extensions';
   import { titleOf, type MentionKind } from './page-link';
@@ -276,6 +277,12 @@
       return true;
     });
     editor.chain().focus(at ?? 'end').run();
+  }
+
+  /** Inserts files dropped onto the page outside the ProseMirror surface. */
+  export function insertDroppedFiles(files: File[]) {
+    if (!editor || editor.isDestroyed || !files.length) return;
+    void insertUploads(editor, files);
   }
 
   /** Puts a database (made from the page's starter row) into the page. */

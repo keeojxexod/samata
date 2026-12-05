@@ -6,6 +6,7 @@
   import Icon from '../components/Icon.svelte';
   import Value from './Value.svelte';
   import { split } from '../split.svelte';
+  import { api } from '../api';
   import { databases } from '../databases.svelte';
   import { store } from '../store.svelte';
   import { ui } from '../ui.svelte';
@@ -13,7 +14,8 @@
   import { fmt } from '../i18n/format';
   import { Progressive, takeGrouped } from '../progressive.svelte';
   import { pinFirst, type Group } from './query';
-  import type { DbRow, DbView, Property } from '../types';
+  import { FILES_DB_ID, type DbRow, type DbView, type Property } from '../types';
+  import { fileMenuItems } from '../file-actions';
 
   let { dbId, view, rows, groups, hideDetails = false }: { dbId: string; view: DbView; rows: DbRow[]; groups: Group[] | null; hideDetails?: boolean } = $props();
 
@@ -76,6 +78,10 @@
   }
 
   function openRow(id: string) {
+    if (dbId === FILES_DB_ID) {
+      void api.openFile(id);
+      return;
+    }
     const target = databases.targetPageId(id);
     if (c.openInSidePanel) {
       split.show(target);
@@ -89,16 +95,19 @@
     ui.openMenu({
       x: e.clientX,
       y: e.clientY,
-      items: readOnly
-        ? [{ label: t('common.actions.open'), icon: 'expand', action: () => openRow(row.id) }]
-        : [
-            { label: t('common.actions.open'), icon: 'expand', action: () => openRow(row.id) },
-            ...(databases.subItems(dbId) ? [{ label: t('dbViews.list.addSubItem'), icon: 'corner-down-right', action: () => void add(null, row) }] : []),
-            { label: t('common.actions.duplicate'), icon: 'copy', action: () => void databases.duplicateRows([row.id]) },
-            { label: t('dbViews.list.saveAsTemplate'), icon: 'template', action: () => void databases.newTemplate(dbId, row) },
-            { separator: true },
-            { label: t('common.actions.delete'), icon: 'trash', danger: true, action: () => void databases.deleteRows([row.id]) },
-          ],
+      items:
+        dbId === FILES_DB_ID
+          ? fileMenuItems(row.id)
+          : readOnly
+            ? [{ label: t('common.actions.open'), icon: 'expand', action: () => openRow(row.id) }]
+            : [
+                { label: t('common.actions.open'), icon: 'expand', action: () => openRow(row.id) },
+                ...(databases.subItems(dbId) ? [{ label: t('dbViews.list.addSubItem'), icon: 'corner-down-right', action: () => void add(null, row) }] : []),
+                { label: t('common.actions.duplicate'), icon: 'copy', action: () => void databases.duplicateRows([row.id]) },
+                { label: t('dbViews.list.saveAsTemplate'), icon: 'template', action: () => void databases.newTemplate(dbId, row) },
+                { separator: true },
+                { label: t('common.actions.delete'), icon: 'trash', danger: true, action: () => void databases.deleteRows([row.id]) },
+              ],
     });
   }
 </script>

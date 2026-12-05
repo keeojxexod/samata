@@ -95,6 +95,11 @@
       "description": "Sube una desde tu equipo",
       "keywords": "foto fotografía subir png jpg imagen"
     },
+    "attachFiles": {
+      "title": "Adjuntar archivos…",
+      "description": "Subir archivos del disco a la base de Archivos",
+      "keywords": "subir adjuntar disco añadir archivos"
+    },
     "file": {
       "title": "Archivo",
       "description": "Adjunta un archivo de tu biblioteca",

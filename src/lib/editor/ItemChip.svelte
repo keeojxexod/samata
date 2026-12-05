@@ -17,6 +17,8 @@
   import { tabs } from '../tabs.svelte';
   import { colorVar } from '../colors';
   import { ALL_PAGES_DB_ID, TASKS_DB_ID } from '../types';
+  import { editorFileMenuItems, fileMenuItems, type FileViewMode } from '../file-actions';
+  import { ui } from '../ui.svelte';
   import FileTile from '../ui/FileTile.svelte';
 
   type ChipKind = 'page' | 'assignment' | 'event' | 'file';
@@ -49,30 +51,34 @@
     kind = 'page',
     block = false,
     date,
-  }: { id: string; kind?: ChipKind; block?: boolean; /** One session of an event. */ date?: string } = $props();
+    onSwitchView,
+  }: { id: string; kind?: ChipKind; block?: boolean; /** One session of an event. */ date?: string; onSwitchView?: (mode: FileViewMode) => void } = $props();
 
   const page = $derived(kind === 'page' ? store.byId.get(id) : undefined);
   const assignment = $derived(kind === 'assignment' ? planner.assignmentById.get(id) : undefined);
   const event = $derived(kind === 'event' ? planner.eventById.get(id) : undefined);
   const file = $derived(kind === 'file' ? library.byId.get(id) : undefined);
+  const pending = $derived(kind === 'file' && !file ? library.pending.get(id) : undefined);
   const item = $derived(page ?? assignment ?? event ?? file);
-  const missing = $derived(!item || !!item.deletedAt);
+  const missing = $derived(!pending && (!item || !!item.deletedAt));
 
   // In the trash, it's deleted. Not here at all: someone else's (a page
   // written together links to the other person's pages) or gone for good.
   const title = $derived(
-    !item
-      ? t(NOT_HERE[kind] ?? NOT_HERE.page) // a kind from a newer version reads as a page
-      : item.deletedAt
-        ? t(DELETED[kind])
-        : (page ? pageDisplayTitle(page, clock.today) : (assignment?.title ?? event?.title ?? file?.name)) || t('common.untitled'),
+    pending
+      ? pending.name || t('common.untitled')
+      : !item
+        ? t(NOT_HERE[kind] ?? NOT_HERE.page) // a kind from a newer version reads as a page
+        : item.deletedAt
+          ? t(DELETED[kind])
+          : (page ? pageDisplayTitle(page, clock.today) : (assignment?.title ?? event?.title ?? file?.name)) || t('common.untitled'),
   );
   const urgency = $derived(assignment ? dueState(assignment, clock.today, clock.time) : 'none');
 
   function open(e: Event) {
     e.preventDefault();
     e.stopPropagation();
-    if (missing) return;
+    if (missing || pending) return;
     const me = e as MouseEvent;
     if (me.button === 1 || me.ctrlKey || me.metaKey) {
       if (kind === 'page') tabs.openPage(id, { focus: false });
@@ -85,7 +91,15 @@
     }
     else if (kind === 'assignment') planner.openAssignment(id);
     else if (kind === 'event') planner.openEvent(id, date);
-    else library.preview(id);
+    else void library.open(id);
+  }
+
+  function onContextMenu(e: MouseEvent) {
+    if (kind !== 'file' || missing || pending) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const items = onSwitchView ? editorFileMenuItems(id, 'chip', onSwitchView) : fileMenuItems(id);
+    ui.openMenu({ x: e.clientX, y: e.clientY, items });
   }
 </script>
 
@@ -93,9 +107,11 @@
   class="chip {kind}"
   class:block
   class:missing
+  class:pending={!!pending}
   role="link"
   tabindex="-1"
   onclick={open}
+  oncontextmenu={onContextMenu}
   onkeydown={(e) => e.key === 'Enter' && open(e)}
   onmousedown={(e) => e.button === 1 && e.preventDefault()}
   onauxclick={(e) => {
@@ -426,5 +442,59 @@
   }
   .missing:hover {
     background: none !important;
+  }
+
+  .chip.pending {
+    cursor: progress;
+    background: linear-gradient(
+      115deg,
+      var(--fill-2) 0%,
+      var(--fill-2) 34%,
+      color-mix(in srgb, var(--accent) 18%, var(--fill-2)) 50%,
+      var(--fill-2) 66%,
+      var(--fill-2) 100%
+    );
+    background-size: 240% 100%;
+    animation: chip-shimmer 1.6s linear infinite;
+  }
+  .chip.pending:hover {
+    background: linear-gradient(
+      115deg,
+      var(--fill-2) 0%,
+      var(--fill-2) 34%,
+      color-mix(in srgb, var(--accent) 18%, var(--fill-2)) 50%,
+      var(--fill-2) 66%,
+      var(--fill-2) 100%
+    );
+    background-size: 240% 100%;
+  }
+  .chip.pending .chip-title {
+    background: linear-gradient(
+      115deg,
+      var(--text-2) 0%,
+      var(--text-2) 34%,
+      var(--accent) 50%,
+      var(--text-2) 66%,
+      var(--text-2) 100%
+    );
+    background-size: 240% 100%;
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    text-decoration: none !important;
+    animation: chip-shimmer 1.6s linear infinite;
+  }
+  .chip.pending .chip-icon {
+    color: var(--accent);
+    opacity: 0.78;
+  }
+  @keyframes chip-shimmer {
+    0% {
+      background-position: 100% 0;
+    }
+    100% {
+      background-position: 0% 0;
+    }
   }
 </style>

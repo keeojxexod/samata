@@ -17,7 +17,7 @@
   import { databases } from '../databases.svelte';
   import { tabs } from '../tabs.svelte';
   import TabStrip from './TabStrip.svelte';
-  import { ALL_PAGES_DB_ID } from '../types';
+  import { ALL_PAGES_DB_ID, FILES_DB_ID } from '../types';
   import { t } from '../i18n';
 
   let { words = 0, scrolled = false }: { words?: number; scrolled?: boolean } = $props();
@@ -56,6 +56,7 @@
   // A page nobody has typed in yet reads "Created", not "Edited".
   const status = $derived.by(() => {
     if (store.view === 'entries') return t('shell.rowCount', { count: databases.rowCount(ALL_PAGES_DB_ID) });
+    if (store.view === 'files') return t('shell.rowCount', { count: databases.rowCount(FILES_DB_ID) });
     if (store.view === 'tasks' && databases.tasksDbId) return t('shell.rowCount', { count: databases.rowCount(databases.tasksDbId) });
     if (!page) return '';
     if (page.kind === 'database') return t('shell.rowCount', { count: databases.rowCount(page.id) });

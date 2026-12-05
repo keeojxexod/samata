@@ -28,7 +28,55 @@ export function insertFiles(editor: Editor, files: FileMeta[], pos?: number) {
   else editor.chain().focus().insertContentAt(pos, nodes).run();
 }
 
-/** Adds files from the computer to the library and inserts them. */
+/** Inserts library files as inline file link chips (`mention` kind="file"). */
+export function insertFileChips(editor: Editor, files: FileMeta[], pos?: number) {
+  if (editor.isDestroyed || !files.length) return;
+  const nodes = files.flatMap((f) => [
+    { type: 'mention', attrs: { id: f.id, kind: 'file' } },
+    { type: 'text', text: ' ' },
+  ]);
+  if (pos === undefined) editor.chain().focus().insertContent(nodes).run();
+  else editor.chain().focus().insertContentAt(pos, nodes).run();
+}
+
+function removeNodeById(editor: Editor, nodeType: string, id: string) {
+  if (editor.isDestroyed) return;
+  let found: { from: number; to: number } | null = null;
+  editor.state.doc.descendants((node, pos) => {
+    if (found) return false;
+    if (node.type.name === nodeType && node.attrs?.id === id) {
+      found = { from: pos, to: pos + node.nodeSize };
+      return false;
+    }
+    return true;
+  });
+  if (found) {
+    const { from, to } = found;
+    editor.view.dispatch(editor.state.tr.delete(from, to));
+  }
+}
+
+function replaceFileBlockWithImage(editor: Editor, id: string, meta: FileMeta) {
+  if (editor.isDestroyed) return;
+  let found: { from: number; to: number } | null = null;
+  editor.state.doc.descendants((node, pos) => {
+    if (found) return false;
+    if (node.type.name === 'fileBlock' && node.attrs?.id === id) {
+      found = { from: pos, to: pos + node.nodeSize };
+      return false;
+    }
+    return true;
+  });
+  if (found) {
+    const { from, to } = found;
+    editor.chain().insertContentAt({ from, to }, fileNode(meta)).run();
+  }
+}
+
+/**
+ * Adds files from the computer to the library, immediately inserting pending
+ * cards that animate while copying and continue even if the user switches pages.
+ */
 export async function insertUploads(editor: Editor, files: File[], pos?: number) {
   const ok = files.filter((f) => {
     if (f.type.startsWith('image/') && f.size > MAX_IMAGE_BYTES) {
@@ -37,7 +85,37 @@ export async function insertUploads(editor: Editor, files: File[], pos?: number)
     }
     return true;
   });
-  insertFiles(editor, await library.add(ok), pos);
+  if (!ok.length) return;
+  const { items, done } = library.upload(ok, ({ id, meta, error }) => {
+    if (error) removeNodeById(editor, 'fileBlock', id);
+    else if (meta?.mime.startsWith('image/')) replaceFileBlockWithImage(editor, id, meta);
+  });
+  if (!editor.isDestroyed && items.length) {
+    const nodes = items.map((item) => ({ type: 'fileBlock', attrs: { id: item.id } }));
+    if (pos === undefined) editor.chain().focus().insertContent(nodes).run();
+    else editor.chain().focus().insertContentAt(pos, nodes).run();
+  }
+  await done;
+}
+
+/**
+ * Adds files from the computer to the library, immediately inserting pending
+ * inline file chips that animate while copying and continue even if the user switches pages.
+ */
+export async function insertUploadChips(editor: Editor, files: File[], pos?: number) {
+  if (!files.length) return;
+  const { items, done } = library.upload(files, ({ id, error }) => {
+    if (error) removeNodeById(editor, 'mention', id);
+  });
+  if (!editor.isDestroyed && items.length) {
+    const nodes = items.flatMap((item) => [
+      { type: 'mention', attrs: { id: item.id, kind: 'file' } },
+      { type: 'text', text: ' ' },
+    ]);
+    if (pos === undefined) editor.chain().focus().insertContent(nodes).run();
+    else editor.chain().focus().insertContentAt(pos, nodes).run();
+  }
+  await done;
 }
 
 /** Saves an image into the library and inserts it at `pos`. */
