@@ -440,7 +440,7 @@
       },
       { type: "form", icon: "form", hint: "dbTable.layoutHint.form" },
     ];
-    const types = readOnly ? allTypes.filter((x) => ["table", "board", "list"].includes(x.type)) : allTypes;
+    const types = readOnly ? allTypes.filter((x) => ["table", "board", "list", "gallery"].includes(x.type)) : allTypes;
     ui.openMenuAt(e.currentTarget as Element, [
       { header: t("dbTable.addView") },
       ...types.map((layout) => ({

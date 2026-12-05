@@ -29,7 +29,7 @@
   ];
 
   const readOnly = $derived(databases.isReadOnly(dbId));
-  const shownLayouts = $derived(readOnly ? LAYOUTS.filter((l) => ['table', 'board', 'list'].includes(l.type)) : LAYOUTS);
+  const shownLayouts = $derived(readOnly ? LAYOUTS.filter((l) => ['table', 'board', 'list', 'gallery'].includes(l.type)) : LAYOUTS);
   const allProps = $derived(databases.viewProps(dbId));
   const subs = $derived(databases.subItems(dbId));
   const templates = $derived(databases.templatesOf(dbId));
