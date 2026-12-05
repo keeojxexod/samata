@@ -266,6 +266,47 @@
     focusAt('end');
   }
 
+  $effect(() => {
+    const ed = editor;
+    const target = ui.focusNode;
+    if (!ed || ed.isDestroyed || !target) return;
+    ui.focusNode = null;
+    let foundPos: number | null = null;
+    ed.state.doc.descendants((node, pos) => {
+      if (foundPos !== null) return false;
+      if (target.type === 'task' && node.type.name === 'taskItem' && node.attrs?.id === target.id) {
+        foundPos = Math.min(pos + 2, ed.state.doc.content.size);
+        return false;
+      }
+      if (target.type === 'mention' && (node.type.name === 'mention' || node.type.name === 'pageLink') && node.attrs?.id === target.targetId) {
+        foundPos = Math.min(pos + node.nodeSize, ed.state.doc.content.size);
+        return false;
+      }
+      if (target.type === 'reminder' && node.type.name === 'reminder') {
+        if (!target.time || node.attrs?.time === target.time) {
+          foundPos = Math.min(pos + node.nodeSize, ed.state.doc.content.size);
+          return false;
+        }
+      }
+      return true;
+    });
+    if (foundPos === null) return;
+    const pos = foundPos;
+    requestAnimationFrame(() => {
+      if (ed.isDestroyed) return;
+      const sel = TextSelection.near(ed.state.doc.resolve(pos));
+      ed.view.dispatch(ed.state.tr.setSelection(sel).scrollIntoView());
+      ed.view.focus();
+      try {
+        const dom = ed.view.domAtPos(pos).node;
+        const el = dom instanceof Element ? dom : dom.parentElement;
+        el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      } catch {
+        /* fallback to ProseMirror scrollIntoView */
+      }
+    });
+  });
+
   /** Fills an empty page with starter blocks, the caret in the first empty line. */
   export function start(content: JSONContent[]) {
     if (!editor || editor.isDestroyed) return;

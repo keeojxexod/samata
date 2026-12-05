@@ -64,6 +64,9 @@
       return;
     }
     const target = databases.targetPageId(id);
+    if (dbId === TASKS_DB_ID) {
+      ui.focusNode = { type: 'task', id };
+    }
     if (c.openInSidePanel) {
       split.show(target);
     } else {

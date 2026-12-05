@@ -182,6 +182,7 @@
   function open(pid: string) {
     ui.assignmentSheet = null;
     ui.eventSheet = null;
+    ui.focusNode = { type: 'mention', targetId: id };
     store.open(pid);
   }
 

@@ -134,6 +134,13 @@ class UI {
   focusEditor = $state(false);
   /** Task block whose input should take focus once shown. */
   focusTaskId = $state<string | null>(null);
+  /** Node in a page's editor to focus and scroll to once mounted. */
+  focusNode = $state<
+    | { type: 'task'; id: string }
+    | { type: 'mention'; targetId: string }
+    | { type: 'reminder'; time?: string; text?: string }
+    | null
+  >(null);
   #toastId = 0;
 
   get anyModalOpen() {

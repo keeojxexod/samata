@@ -4,9 +4,7 @@
 
 # Samata
 
-**A fast, private, local-first workspace for notes, docs, and databases.**
-
-Everything you need to write, plan, and organize — completely offline, blazingly fast, and under your control.
+**A local-first desktop app for notes, daily planning, databases, and files.**
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 [![Tauri](https://img.shields.io/badge/Tauri-v2-24C8D8?logo=tauri&logoColor=white)](https://tauri.app)
@@ -16,78 +14,45 @@ Everything you need to write, plan, and organize — completely offline, blazing
 
 </div>
 
-<br>
+---
 
-## ✨ Highlights
+## Free & Private
 
-* 💸 **100% Free & Unrestricted:** All features are available immediately out of the box — no subscriptions, no paywalls, no trial periods, and no hidden fees.
-* 🔄 **Unlimited Sync Across Devices:** Keep all your notes and databases in sync across your computers and devices without artificial caps or cloud quotas.
-* 📝 **Modern & Fast Block Editor:** Clean, distraction-free writing with full Markdown support, LaTeX math equations (KaTeX), interactive task lists, syntax-highlighted code, and page links.
-* 📊 **Flexible Custom Databases:** Organize anything with tables, lists, and boards. Define custom fields and data types, build multi-condition filters, formulas, and sorts.
-* 🔒 **Local-First & Private:** Everything is stored locally on your device in a fast SQLite database. No mandatory accounts, telemetry, or third-party cloud lock-in.
+- **Completely free:** Every feature works out of the box. No subscriptions, paid tiers, trials, or hidden fees.
+- **No sign-up required:** No accounts, no login screens, and no telemetry.
+- **Free sync:** Sync your notes, databases, and attached files across your devices using any shared folder (OneDrive, Google Drive, Dropbox, Syncthing, NAS, etc.) with no cloud limits.
+- **Your data stays on your computer:** Everything is stored locally in SQLite and a local files folder, with full Markdown export.
 
 ---
 
-## 🛠️ Tech Stack
+## What It Can Do
 
-* **Desktop Runtime:** [Rust](https://www.rust-lang.org/) + [Tauri v2](https://tauri.app/) (lightweight native WebView2 wrapper, ~115 MB RAM)
-* **Frontend:** [Svelte 5](https://svelte.dev/) (Runes), TypeScript, Vite
-* **Storage & Local Engine:** Bundled SQLite (`rusqlite`) with WAL mode
-* **Editor:** [TipTap](https://tiptap.dev/) / ProseMirror with KaTeX LaTeX typesetting
-* **Sync & Merge:** Yjs CRDTs with hybrid logical clocks (HLC)
-
----
-
-## 🚀 Getting Started
-
-### For Users
-Download the ready-to-run installer or portable version for Windows from [Releases](https://github.com/keeojxexod/samata/releases). Install and start taking notes right away — no registration or cloud setup required.
-
-### For Developers
-
-**Prerequisites:**
-* [Node.js](https://nodejs.org/) (v20 or newer)
-* [Rust](https://rustup.rs/) (stable toolchain)
-* Windows: Visual Studio C++ Build Tools ("Desktop development with C++")
-
-**Run in development mode:**
-```bash
-# 1. Clone the repository
-git clone https://github.com/keeojxexod/samata.git
-cd samata
-
-# 2. Install dependencies
-npm install
-
-# 3. Launch the desktop app with hot reload
-npm run app
-```
-
-**Build production installer:**
-```bash
-npm run bundle
-```
+- **Daily notes (Today):** Start writing right away on today's page, or open it from anywhere with a global shortcut (`Ctrl+Shift+Space`).
+- **Block editor:** Write with Markdown shortcuts, code blocks, callouts, toggles, tables, KaTeX math equations, inline tasks, and links to pages (`@` / `#`).
+- **Tasks & reminders:** Track tasks across pages in one place, set due dates, and get desktop reminder notifications.
+- **Custom databases:** Create databases and view them as **Table**, **Board**, **List**, **Gallery**, **Calendar**, **Chart**, **Timeline**, or **Form**, with filters, sorts, grouping, formulas, and rollups.
+- **Files & attachments:** Drag and drop files onto any page, browse all attachments in the **Files** database (Table, Board, List, Gallery), open them in their default apps, and keep them synced across devices.
 
 ---
 
-## 🗺️ Roadmap
+## Tech Stack
 
-- [x] Local-first SQLite database architecture with fast search
-- [x] Robust conflict-free document merge and sync engine
-- [x] Complete Russian and English localizations
-- [ ] **Android Version:** Touch-friendly UI adaptation and native Android app (.apk)
-- [ ] **Instant Real-Time Sync Server:** Lightweight self-hostable synchronization server for instant multi-device updates
-- [ ] **Linux Version:** Native desktop packages (.deb, AppImage)
-- [ ] **macOS & iOS Support:** Apple platform builds (planned for later stages)
+- **Desktop & Backend:** Rust + [Tauri v2](https://tauri.app/)
+- **Frontend:** [Svelte 5](https://svelte.dev/), TypeScript, Vite
+- **Storage:** Bundled SQLite (`rusqlite`, WAL mode) + local `files/` library
+- **Editor:** [TipTap](https://tiptap.dev/) / ProseMirror + KaTeX
+- **Sync:** Yjs CRDTs + Hybrid Logical Clocks (HLC) + folder-based sync
 
 ---
 
-## 📜 Attribution & Gratitude
+## Getting Started
 
-Samata originated as an independent fork of [Thought Desk](https://github.com/kusule1351-hue/thought-desk) by **Khuselbayar Enkhmunkh (Kusule)**.
+Download the ready-to-run Windows build from [Releases](https://github.com/keeojxexod/samata/releases) and launch it — no setup or registration needed.
 
-We express our deepest and most sincere gratitude to Kusule for his tremendous work, exquisite architectural craftsmanship, and immense dedication to open-source software. Without his foundational work, creating Samata would not have been possible.
+---
 
-Samata is free and open-source software licensed under the **[GNU Affero General Public License v3.0 or later](LICENSE)**.
+## Acknowledgements
 
-The user interface incorporates the [Inter](https://rsms.me/inter/) font family by Rasmus Andersson (SIL Open Font License 1.1).
+Samata started as a fork of [Thought Desk](https://github.com/kusule1351-hue/thought-desk) by **Khuselbayar Enkhmunkh (Kusule)**.
+
+Many thanks to Kusule for the original architecture, clean codebase, and open-source contribution that made this project possible.
