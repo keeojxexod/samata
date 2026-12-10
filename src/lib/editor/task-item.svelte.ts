@@ -256,6 +256,33 @@ export const CustomTaskItem = TaskItem.extend({
       ...(this.parent?.() ?? []),
       new Plugin({
         key: new PluginKey('taskItemMeta'),
+        props: {
+          handleDOMEvents: {
+            cut: (view) => {
+              const sel = view.state.selection;
+              const fromPos = sel.$from;
+              const toPos = sel.$to;
+              if (
+                fromPos.sameParent(toPos) &&
+                fromPos.parentOffset === 0 &&
+                toPos.parentOffset === toPos.parent.content.size &&
+                toPos.parent.content.size > 0
+              ) {
+                for (let d = fromPos.depth; d >= 1; d--) {
+                  if (fromPos.node(d).type.name === 'taskItem') {
+                    queueMicrotask(() => {
+                      if (!this.editor.isDestroyed && this.editor.state.selection.$from.parent.content.size === 0) {
+                        this.editor.commands.liftListItem('taskItem');
+                      }
+                    });
+                    break;
+                  }
+                }
+              }
+              return false;
+            },
+          },
+        },
         view: (initialView) => {
           const prevTexts = new Map<string, string>();
           const dirtyIds = new Set<string>();

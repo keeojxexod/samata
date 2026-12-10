@@ -5,7 +5,6 @@
   import Editor from '../editor/Editor.svelte';
   import Backlinks from '../ui/LinkedMentions.svelte';
   import DailyContext from '../ui/DailyContext.svelte';
-  import TagRow from '../ui/TagRow.svelte';
   import RowProperties from '../db/RowProperties.svelte';
   import { clock } from '../clock.svelte';
   import { diffDays, formatDailyTitle, parseDate } from '../dates';
@@ -85,6 +84,11 @@
   });
 
   // Focus the title when a page is created or "Rename" is chosen.
+  $effect(() => {
+    const id = page.id;
+    if (id) untrack(() => store.recordOpened(id));
+  });
+
   $effect(() => {
     if (isDaily || !page.id || ui.focusTitle !== page.id) return;
     ui.focusTitle = null;
@@ -238,20 +242,12 @@
     {:else if meta?.icon}
       <button class="page-icon" onclick={pickIcon} data-tip={t('pages.head.changeIcon')}><PageIcon icon={meta.icon} /></button>
     {/if}
-    {#if (!isDaily && !meta?.icon) || (page.id && !meta?.tags.length)}
+    {#if !isDaily && !meta?.icon}
       <div class="head-tools">
-        {#if !isDaily && !meta?.icon}
-          <button class="tool" onclick={() => store.update(page.id, { icon: randomIcon() }, { immediate: true })}>
-            <Icon name="smile" size={16} />
-            {t('pages.head.addIcon')}
-          </button>
-        {/if}
-        {#if page.id && !meta?.tags.length}
-          <button class="tool" onclick={(e) => ui.pickTags(e.currentTarget as Element, 'pages', page.id)}>
-            <Icon name="tag" size={16} />
-            {t('pages.head.addTag')}
-          </button>
-        {/if}
+        <button class="tool" onclick={() => store.update(page.id, { icon: randomIcon() }, { immediate: true })}>
+          <Icon name="smile" size={16} />
+          {t('pages.head.addIcon')}
+        </button>
       </div>
     {/if}
     {#if isDaily}
@@ -273,10 +269,6 @@
       ></h1>
     {/if}
   </div>
-
-  {#if page.id && meta?.tags.length}
-    <div class="page-tags"><TagRow table="pages" id={page.id} /></div>
-  {/if}
 
   {#if page.id && databases.rows[page.id]}
     <RowProperties rowId={page.id} />

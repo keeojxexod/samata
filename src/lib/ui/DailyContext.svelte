@@ -9,6 +9,7 @@
   import { t } from '../i18n';
   import { split } from '../split.svelte';
   import { store } from '../store.svelte';
+  import { ui } from '../ui.svelte';
   import { tabs } from '../tabs.svelte';
   import { ALL_PAGES_DB_ID, TASKS_DB_ID, type PageMeta, type ReminderBlock } from '../types';
 
@@ -100,7 +101,7 @@
     return 'todo';
   }
 
-  function open(e: MouseEvent, id: string) {
+  function open(e: MouseEvent, id: string, reminder?: { time?: string | null; text?: string }) {
     if (e.altKey) {
       split.show(id);
       return;
@@ -108,6 +109,9 @@
     if (e.ctrlKey || e.metaKey) {
       tabs.openPage(id, { focus: false });
       return;
+    }
+    if (reminder) {
+      ui.focusNode = { type: 'reminder', time: reminder.time ?? undefined, text: reminder.text };
     }
     store.open(id);
   }
@@ -127,7 +131,7 @@
         {@const sourceName = source ? pageDisplayTitle(source, clock.today) || t('common.untitled') : ''}
         <button
           class="group-row link"
-          onclick={(e) => open(e, r.pageId)}
+          onclick={(e) => open(e, r.pageId, { time: r.remindTime, text: r.title })}
           onmousedown={(e) => e.button === 1 && e.preventDefault()}
           onauxclick={(e) => e.button === 1 && (e.preventDefault(), tabs.openPage(r.pageId, { focus: false }))}
         >

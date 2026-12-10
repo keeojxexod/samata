@@ -8,7 +8,6 @@
   import { shownInSidebar, sidebarItemMenu } from '../sidebar-items';
   import { tabs } from '../tabs.svelte';
   import { store, type AppView } from '../store.svelte';
-  import { tags } from '../tags.svelte';
   import { planner } from '../planner.svelte';
   import { library } from '../library.svelte';
   import { databases } from '../databases.svelte';
@@ -21,7 +20,7 @@
   import { comboKeys, shortcuts, type ShortcutId } from '../shortcuts.svelte';
   import { changeLook } from '../look-transition';
   import { ui } from '../ui.svelte';
-  import { ALL_PAGES_DB_ID, TASKS_DB_ID } from '../types';
+  import { ALL_PAGES_DB_ID, FILES_DB_ID, TASKS_DB_ID } from '../types';
   import { t, type MessageKey } from '../i18n';
   import { fmt } from '../i18n/format';
 
@@ -69,8 +68,6 @@
   });
 
   const nav: { view: AppView; label: string; icon: string; key: ShortcutId }[] = [
-    { view: 'home', label: t('common.views.home'), icon: 'home', key: 'goHome' },
-    { view: 'calendar', label: t('common.views.calendar'), icon: 'calendar', key: 'goCalendar' },
     { view: 'tasks', label: t('common.views.tasks'), icon: 'check-square', key: 'goTasks' },
     { view: 'files', label: t('common.views.files'), icon: 'files', key: 'goFiles' },
     { view: 'entries', label: t('common.views.entries'), icon: 'table', key: 'goEntries' },
@@ -249,7 +246,7 @@
         </div>
         {#if !prefs.sections.databases}
           <div class="tag-list">
-            {#each databases.list.filter(d => d.id !== ALL_PAGES_DB_ID && d.id !== TASKS_DB_ID) as d (d.id)}
+            {#each databases.list.filter(d => d.id !== ALL_PAGES_DB_ID && d.id !== TASKS_DB_ID && d.id !== FILES_DB_ID) as d (d.id)}
               {@const n = databases.rowCount(d.id)}
               <div class="nav-row db-row" class:active={openDb === d.id} class:menu-open={dbMenuFor === d.id}>
                 <button
@@ -292,29 +289,7 @@
       </section>
     {/if}
 
-    {#if tags.used.length && shownInSidebar('tags')}
-      <section>
-        <div class="section-head">
-          <button class="section-title" onclick={() => toggleSection('tags')} oncontextmenu={(e) => sidebarItemMenu(e, 'tags')} aria-expanded={!prefs.sections.tags}>
-            {t('common.tags')}
-            <span class="caret" class:closed={prefs.sections.tags}><Icon name="chevron-down" size={11} stroke={2.4} /></span>
-          </button>
-        </div>
-        {#if !prefs.sections.tags}
-          <div class="tag-list">
-            {#each tags.used as name (name)}
-              <div class="nav-row" class:active={store.view === 'tag' && store.tag === name}>
-                <button class="nav-main" data-tag={name} onclick={() => store.openTag(name)}>
-                  <span class="lead"><span class="dot" style:--dot={tags.color(name)}></span></span>
-                  <span class="label">#{name}</span>
-                </button>
-                <span class="count">{badge(tags.counts.get(name) ?? 0)}</span>
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </section>
-    {/if}
+
 
     <section>
       <div class="section-head">

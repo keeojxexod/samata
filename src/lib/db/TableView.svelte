@@ -17,6 +17,7 @@
   import PropertyMenu from './PropertyMenu.svelte';
   import { api } from '../api';
   import { fileMenuItems } from '../file-actions';
+  import { library } from '../library.svelte';
   import { databases, type CellSet } from '../databases.svelte';
   import { colorVar } from '../colors';
   import { split } from '../split.svelte';
@@ -178,9 +179,27 @@
     (tree?.groups ?? groups)?.map((g) => ({ total: g.rows.length, ...g, rows: pinFirst(g.rows, fresh) })) ?? null,
   );
 
-  const shownGroups = $derived(listGroups ? listGroups.filter((g) => g.rows.length || (!c.hideEmptyGroups && g.key !== '')) : null);
+  function isParentCollapsed(key: string): boolean {
+    const parts = key.split('::');
+    for (let i = 1; i < parts.length; i++) {
+      if (collapsed.has(parts.slice(0, i).join('::'))) return true;
+    }
+    return false;
+  }
+
+  const shownGroups = $derived(listGroups ? listGroups.filter((g) => g.rows.length || (g as Group & { depth?: number }).depth !== undefined || (!c.hideEmptyGroups && g.key !== '')) : null);
+  const rowGroupDepth = $derived.by(() => {
+    const m = new Map<string, number>();
+    if (shownGroups) {
+      for (const g of shownGroups) {
+        const d = (g as Group & { depth?: number }).depth ?? 0;
+        for (const r of g.rows) m.set(r.id, d);
+      }
+    }
+    return m;
+  });
   /** Every row the keyboard can reach, top to bottom. */
-  const flat = $derived(shownGroups ? shownGroups.filter((g) => !collapsed.has(g.key)).flatMap((g) => g.rows) : listRows);
+  const flat = $derived(shownGroups ? shownGroups.filter((g) => !collapsed.has(g.key) && !isParentCollapsed(g.key)).flatMap((g) => g.rows) : listRows);
 
   async function addSub(parent: DbRow) {
     const made = await databases.addSubItem(parent, view);
@@ -537,6 +556,10 @@
   async function deletePicked() {
     const ids = pickedRows.map((r) => r.id);
     picked = new Set();
+    if (dbId === FILES_DB_ID) {
+      for (const id of ids) await library.trash(id);
+      return;
+    }
     await databases.deleteRows(ids);
   }
 
@@ -759,7 +782,7 @@
           }}
         ><Icon name="grip" size={14} /></span>
       {/if}
-      {#if !readOnly}
+      {#if !readOnly || dbId === FILES_DB_ID}
         <button class="pick round" class:on={picked.has(row.id)} onmousedown={(e) => e.preventDefault()} onclick={() => togglePick(row.id)} aria-label={t('dbTable.row.select')} tabindex="-1"></button>
       {/if}
     </div>
@@ -773,7 +796,7 @@
         class:in-range={inRange(r, col) && !!anchor}
         class:right={p.type === 'number' || (p.type === 'formula' && databases.kind(dbId, p) === 'number') || (p.type === 'rollup' && databases.kind(dbId, p) === 'number')}
         class:center={p.type === 'checkbox'}
-        class:computed={!databases.canEditProp(dbId, p)}
+        style:padding-left={p.type === 'title' && shownGroups ? `${(((rowGroupDepth.get(row.id) ?? 0) + 1) * 20)}px` : null}
         style:left={pinnedSet.has(p.id) ? `${pinnedLeft.get(p.id) ?? 0}px` : null}
         data-r={r}
         data-c={col}
@@ -827,8 +850,10 @@
   {#if picked.size}
     <div class="bulk">
       <span class="count">{t('dbTable.selection.count', { count: picked.size })}</span>
-      <button class="btn small raised" onclick={bulkEdit}><Icon name="pencil" size={13} /> {t('dbTable.selection.setProperty')}</button>
-      <button class="btn small raised" onclick={() => void databases.duplicateRows(pickedRows.map((r) => r.id)).then(() => (picked = new Set()))}><Icon name="copy" size={13} /> {t('common.actions.duplicate')}</button>
+      {#if dbId !== FILES_DB_ID}
+        <button class="btn small raised" onclick={bulkEdit}><Icon name="pencil" size={13} /> {t('dbTable.selection.setProperty')}</button>
+        <button class="btn small raised" onclick={() => void databases.duplicateRows(pickedRows.map((r) => r.id)).then(() => (picked = new Set()))}><Icon name="copy" size={13} /> {t('common.actions.duplicate')}</button>
+      {/if}
       <button class="btn small raised destructive" onclick={deletePicked}><Icon name="trash" size={13} /> {t('common.actions.delete')}</button>
       <button class="icon-btn" onclick={() => (picked = new Set())} aria-label={t('dbTable.selection.clear')}><Icon name="x" size={14} /></button>
     </div>
@@ -914,8 +939,8 @@
       {#if shownGroups}
         {@const shownIds = new Set(visible.map((r) => r.id))}
         {#each shownGroups as g (g.key)}
-          {#if !g.rows.length || g.rows.some((r) => shownIds.has(r.id)) || collapsed.has(g.key)}
-            <div class="group-row" style:left={pinned.pinned.length ? `${pinned.width}px` : null}>
+          {#if !isParentCollapsed(g.key) && (!g.rows.length || g.rows.some((r) => shownIds.has(r.id)) || collapsed.has(g.key))}
+            <div class="group-row" style:left={pinned.pinned.length ? `${pinned.width}px` : null} style:width="var(--table-w)" style:justify-content="flex-start" style:padding-left={`${40 + ((g as Group & { depth?: number }).depth ?? 0) * 20}px`}>
               <button class="chev" class:closed={collapsed.has(g.key)} onclick={() => toggleGroup(g.key)} aria-label={collapsed.has(g.key) ? t('dbTable.group.show') : t('dbTable.group.hide')}><Icon name="chevron-down" size={13} stroke={2.2} /></button>
               {#if g.key && g.color}<span class="pill" class:status={databases.prop(dbId, c.group)?.type === 'status'} style:--pill={g.color}><span>{g.label}</span></span>{:else}<span class="g-label">{g.label}</span>{/if}
               <span class="g-count">{fmt.number(g.total ?? g.rows.length)}</span>

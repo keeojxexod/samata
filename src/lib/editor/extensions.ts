@@ -9,7 +9,7 @@ import { TableKit } from '@tiptap/extension-table';
 import Image from '@tiptap/extension-image';
 import Typography from '@tiptap/extension-typography';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { editorFileMenuItems, switchFileNodeView } from '../file-actions';
+import { editorFileMenuItems, removeFileNode, switchFileNodeView } from '../file-actions';
 import { library } from '../library.svelte';
 
 /**
@@ -171,7 +171,7 @@ const LibraryImage = Image.extend({
               ui.openMenu({
                 x: event.clientX,
                 y: event.clientY,
-                items: editorFileMenuItems(file.id, 'image', (mode) => switchFileNodeView(editor, pos, file, mode)),
+                items: editorFileMenuItems(file.id, 'image', (mode) => switchFileNodeView(editor, pos, file, mode), () => removeFileNode(editor, pos)),
               });
               return true;
             },

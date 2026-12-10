@@ -2,7 +2,7 @@ import { Node, mergeAttributes } from '@tiptap/core';
 import { mount, unmount } from 'svelte';
 import ItemChip from './ItemChip.svelte';
 import { clock } from '../clock.svelte';
-import { switchFileNodeView, type FileViewMode } from '../file-actions';
+import { removeFileNode, switchFileNodeView, type FileViewMode } from '../file-actions';
 import { pageDisplayTitle } from '../dates';
 import { t } from '../i18n';
 import { library } from '../library.svelte';
@@ -34,7 +34,14 @@ function chipView(block: boolean) {
             if (typeof pos === 'number' && file) switchFileNodeView(editor, pos, file, mode);
           }
         : undefined;
-    const chip = mount(ItemChip, { target: dom, props: { id, kind: kind ?? 'page', block, date: date ?? undefined, onSwitchView } });
+    const onRemove =
+      kind === 'file'
+        ? () => {
+            const pos = getPos();
+            if (typeof pos === 'number') removeFileNode(editor, pos);
+          }
+        : undefined;
+    const chip = mount(ItemChip, { target: dom, props: { id, kind: kind ?? 'page', block, date: date ?? undefined, onSwitchView, onRemove } });
     return {
       dom,
       update: (updated: { type: { name: string }; attrs: Record<string, any> }) =>

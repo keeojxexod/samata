@@ -14,7 +14,8 @@
     "archive": "Archivo comprimido",
     "code": "Código",
     "text": "Texto",
-    "file": "Archivo"
+    "app": "Aplicación",
+    "file": "Otro"
   },
   "files": {
     "subtitle": {

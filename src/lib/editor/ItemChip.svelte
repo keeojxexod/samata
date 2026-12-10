@@ -11,7 +11,8 @@
   import { dueState, formatDate, formatDue, pageDisplayTitle } from '../dates';
   import { t, type MessageKey } from '../i18n';
   import { fmt } from '../i18n/format';
-  import { library } from '../library.svelte';
+  import { fileKind, library } from '../library.svelte';
+  import FileKindIcon from '../ui/FileKindIcon.svelte';
   import { planner } from '../planner.svelte';
   import { store } from '../store.svelte';
   import { tabs } from '../tabs.svelte';
@@ -52,7 +53,8 @@
     block = false,
     date,
     onSwitchView,
-  }: { id: string; kind?: ChipKind; block?: boolean; /** One session of an event. */ date?: string; onSwitchView?: (mode: FileViewMode) => void } = $props();
+    onRemove,
+  }: { id: string; kind?: ChipKind; block?: boolean; /** One session of an event. */ date?: string; onSwitchView?: (mode: FileViewMode) => void; onRemove?: () => void } = $props();
 
   const page = $derived(kind === 'page' ? store.byId.get(id) : undefined);
   const assignment = $derived(kind === 'assignment' ? planner.assignmentById.get(id) : undefined);
@@ -98,7 +100,7 @@
     if (kind !== 'file' || missing || pending) return;
     e.preventDefault();
     e.stopPropagation();
-    const items = onSwitchView ? editorFileMenuItems(id, 'chip', onSwitchView) : fileMenuItems(id);
+    const items = onSwitchView ? editorFileMenuItems(id, 'chip', onSwitchView, onRemove) : fileMenuItems(id);
     ui.openMenu({ x: e.clientX, y: e.clientY, items });
   }
 </script>
@@ -138,6 +140,7 @@
     {@const sysIcon = page?.id === TASKS_DB_ID ? 'check-square' : page?.id === ALL_PAGES_DB_ID ? 'table' : null}
     <span class="chip-icon" style:color={event && !missing ? planner.eventColor(event) : undefined}>
       {#if sysIcon && !missing}<Icon name={sysIcon} size={block ? 18 : 15} />
+      {:else if file && !missing}<FileKindIcon kind={fileKind(file)} size={block ? 18 : 15} />
       {:else if page?.icon && !missing}<span class="emoji"><PageIcon icon={page.icon} /></span>
       {:else}<Icon name={kind === 'page' ? (page?.kind === 'database' ? 'database' : 'page') : kind === 'event' ? 'calendar' : kind === 'assignment' ? 'assignment' : 'file'} size={block ? 18 : 15} />{/if}
     </span>{/if}<span class="chip-title" class:done={assignment?.status === 'done'}>{title}</span>

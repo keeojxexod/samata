@@ -12,7 +12,8 @@
   import { colorVar } from '../colors';
   import { clock } from '../clock.svelte';
   import { pageDisplayTitle } from '../dates';
-  import { library } from '../library.svelte';
+  import { fileKind, library } from '../library.svelte';
+  import FileKindIcon from '../ui/FileKindIcon.svelte';
   import { planner } from '../planner.svelte';
   import { store } from '../store.svelte';
   import { tags } from '../tags.svelte';
@@ -97,7 +98,8 @@
       <span class="glyph"><StatusIcon id={statusOpt?.id ?? 'todo'} group={statusOpt?.group ?? 'todo'} color={statusOpt?.color} size={14} /></span>
       <span class="t">{typeof v === 'string' ? v : ''}</span>
     {:else if dbId === FILES_DB_ID}
-      <span class="glyph"><Icon name="file" size={14} /></span>
+      {@const f = library.byId.get(row.id)}
+      <span class="glyph">{#if f}<FileKindIcon kind={fileKind(f)} size={15} />{:else}<Icon name="file" size={14} />{/if}</span>
       <span class="t">{typeof v === 'string' ? v : ''}</span>
     {:else}
       {#if page?.icon}

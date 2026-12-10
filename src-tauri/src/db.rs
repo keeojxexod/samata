@@ -739,6 +739,41 @@ impl Db {
         Ok(())
     }
 
+    /// Reopens the SQLite read/write and read-only connections after a
+    /// `locking protocol` error (e.g. after sleep or external lock interference).
+    pub fn recover_connections(&self) -> Result<()> {
+        let db_path = self.data_dir.join(crate::location::DB);
+        let new_conn = Connection::open(&db_path)?;
+        new_conn.execute_batch(
+            "PRAGMA busy_timeout = 15000;
+             PRAGMA auto_vacuum = INCREMENTAL;
+             PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = FULL;
+             PRAGMA foreign_keys = ON;
+             PRAGMA temp_store = MEMORY;
+             PRAGMA cache_size = -4000;
+             PRAGMA journal_size_limit = 16777216;
+             PRAGMA mmap_size = 0;",
+        )?;
+        let _ = new_conn.execute_batch("PRAGMA wal_checkpoint(PASSIVE);");
+
+        let new_reader = Connection::open_with_flags(
+            &db_path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        new_reader.execute_batch(
+            "PRAGMA busy_timeout = 15000;
+             PRAGMA query_only = ON;
+             PRAGMA temp_store = MEMORY;
+             PRAGMA cache_size = -4000;
+             PRAGMA mmap_size = 0;",
+        )?;
+
+        *self.conn.lock().unwrap_or_else(|p| p.into_inner()) = new_conn;
+        *self.reader.lock().unwrap_or_else(|p| p.into_inner()) = new_reader;
+        Ok(())
+    }
+
     pub(crate) fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
         // A panic while holding the lock cannot leave SQLite half-written
         // (statements are atomic), so a poisoned lock is safe to reuse.

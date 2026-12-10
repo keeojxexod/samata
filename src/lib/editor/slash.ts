@@ -181,22 +181,6 @@ const ITEMS: (MenuEntry & { group: SlashGroup })[] = [
     },
   },
   {
-    id: 'event',
-    group: 'planner',
-    title: t('editor.slash.event.title'),
-    description: t('editor.slash.event.description'),
-    icon: 'calendar',
-    keywords: searchText('editor.slash.event.title', 'editor.slash.event.keywords'),
-    run: (e, r) => {
-      clear(e, r).run();
-      ui.eventSheet = {
-        id: null,
-        draft: { startDate: clock.today, endDate: clock.today },
-        onCreated: linkCreated(e, 'event'),
-      };
-    },
-  },
-  {
     id: 'page',
     group: 'pages',
     title: t('editor.slash.page.title'),

@@ -21,6 +21,7 @@
   import AutomationsPanel from "./AutomationsPanel.svelte";
   import FilterPanel from "./FilterPanel.svelte";
   import SortPanel from "./SortPanel.svelte";
+  import GroupPanel from "./GroupPanel.svelte";
   import ViewSettings from "./ViewSettings.svelte";
   import {
     databases,
@@ -809,6 +810,18 @@
             >
               <Icon name="sort" size={15} />
             </button>
+            {#if view.type === "table" || view.type === "list"}
+              <button
+                class="icon-btn"
+                class:active={!!view.config.group}
+                onclick={(e) =>
+                  (panel = { kind: "group", anchor: e.currentTarget as Element })}
+                aria-label={t("dbTable.view.groupBy")}
+                data-tip={t("dbTable.view.groupBy")}
+              >
+                <Icon name="layers" size={15} />
+              </button>
+            {/if}
           {/if}
           {#if !readOnly}
             <button
@@ -1006,6 +1019,8 @@
         <FilterPanel dbId={id} {view} />
       {:else if panel.kind === "sort"}
         <SortPanel dbId={id} {view} />
+      {:else if panel.kind === "group"}
+        <GroupPanel dbId={id} {view} />
       {:else}
         <ViewSettings
           dbId={id}

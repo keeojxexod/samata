@@ -41,9 +41,9 @@ function findMentionMatch(config: {
   const { allowSpaces, allowedPrefixes, startOfLine, $position } = config;
   const prefix = startOfLine ? '^' : '';
   const regexp = allowSpaces
-    ? new RegExp(`${prefix}[@#].*?(?=\\s[@#]|$)`, 'gm')
-    : new RegExp(`${prefix}(?:^)?(?:[@#])[^\\s@#]*`, 'gm');
-  const suffix = /\s[@#]$/;
+    ? new RegExp(`${prefix}(?:\\[\\[|[@#]).*?(?=\\s(?:\\[\\[|[@#])|$)`, 'gm')
+    : new RegExp(`${prefix}(?:^)?(?:\\[\\[|[@#])[^\\s@#]*`, 'gm');
+  const suffix = /\s(?:\\[\\[|[@#])$/;
 
   const text = $position.nodeBefore?.isText ? $position.nodeBefore.text : null;
   if (!text) return null;
@@ -71,7 +71,7 @@ function findMentionMatch(config: {
     if (from < $position.pos && to >= $position.pos) {
       return {
         range: { from, to },
-        query: matchedText.slice(1),
+        query: matchedText.startsWith('[[') ? matchedText.slice(2) : matchedText.slice(1),
         text: matchedText,
       };
     }

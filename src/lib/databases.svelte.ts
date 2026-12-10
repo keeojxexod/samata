@@ -70,7 +70,7 @@ import type {
 } from './types';
 import { ALL_PAGES_DB_ID, TASKS_DB_ID, FILES_DB_ID } from './types';
 export { ALL_PAGES_DB_ID, TASKS_DB_ID, FILES_DB_ID } from './types';
-import { extOf } from './library.svelte';
+import { extOf, fileKind, KINDS } from './library.svelte';
 import { formatBytes } from './time';
 
 /** What the toast says once a step is undone, and once it's redone: whole sentences each. */
@@ -358,7 +358,6 @@ class Databases {
       { id: 'backlinks', name: t('database.types.backlinks'), type: 'relation', sortKey: 'a4', config: { database: ALL_PAGES_DB_ID } },
       { id: 'created', name: t('database.types.created'), type: 'created', sortKey: 'a5', config: {} },
       { id: 'edited', name: t('database.types.edited'), type: 'edited', sortKey: 'a6', config: {} },
-      { id: 'tags', name: t('common.tags'), type: 'tags', sortKey: 'a7', config: {} },
     ];
     try {
       const rawProps = localStorage.getItem('samata:all_pages_properties');
@@ -554,6 +553,7 @@ class Databases {
     let properties: Property[] = [
       { id: 'title', name: t('common.name'), type: 'title', sortKey: 'a0', config: {} },
       { id: 'ext', name: t('library.fields.extension'), type: 'text', sortKey: 'a1', config: {} },
+      { id: 'kind', name: t('library.preview.kind'), type: 'text', sortKey: 'a1b', config: {} },
       { id: 'size', name: t('library.fields.size'), type: 'text', sortKey: 'a2', config: {} },
       { id: 'created', name: t('database.types.created'), type: 'created', sortKey: 'a3', config: {} },
       { id: 'edited', name: t('database.types.edited'), type: 'edited', sortKey: 'a4', config: {} },
@@ -591,6 +591,7 @@ class Databases {
       cells: {
         title: f.name,
         ext: extOf(f.name) || '—',
+        kind: KINDS[fileKind(f)].label,
         size: formatBytes(f.size),
       },
     }));
@@ -1518,8 +1519,28 @@ class Databases {
     }
     rows = filterRows(rows, c.filters ?? [], c.match ?? 'all', map, ctx, prefs.weekStart === 0);
     rows = sortRows(rows, c.sorts ?? [], map, ctx);
-    const gp = c.group ? map.get(c.group) : undefined;
-    return { rows, groups: gp ? groupRows(rows, gp, ctx) : null };
+    const groupIds = (c.groups?.length ? c.groups : [c.group, c.subGroup].filter((x): x is string => !!x)).filter(
+      (id, i, arr) => arr.indexOf(id) === i && map.has(id),
+    );
+    if (!groupIds.length) return { rows, groups: null };
+    const splitGroups = (list: DbRow[], depth: number, prefix: string): Group[] => {
+      const p = map.get(groupIds[depth])!;
+      const gs = groupRows(list, p, ctx);
+      if (depth === groupIds.length - 1) {
+        return gs
+          .filter((g) => g.rows.length > 0 || depth === 0)
+          .map((g) => ({ ...g, key: `${prefix}${g.key}`, depth }));
+      }
+      const out: Group[] = [];
+      for (const g of gs) {
+        if (!g.rows.length) continue;
+        const key = `${prefix}${g.key}`;
+        out.push({ ...g, key, depth, total: g.rows.length, rows: [] } as Group);
+        out.push(...splitGroups(g.rows, depth + 1, `${key}::`));
+      }
+      return out;
+    };
+    return { rows, groups: splitGroups(rows, 0, '') };
   }
 
   /**

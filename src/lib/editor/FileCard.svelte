@@ -8,7 +8,7 @@
   import { formatBytes } from '../time';
   import { ui } from '../ui.svelte';
 
-  let { id, onSwitchView }: { id: string; onSwitchView?: (mode: FileViewMode) => void } = $props();
+  let { id, onSwitchView, onRemove }: { id: string; onSwitchView?: (mode: FileViewMode) => void; onRemove?: () => void } = $props();
 
   const file = $derived(library.byId.get(id));
   const pending = $derived(!file ? library.pending.get(id) : undefined);
@@ -21,7 +21,7 @@
   }
 
   function menuItems() {
-    return onSwitchView ? editorFileMenuItems(id, 'card', onSwitchView) : fileMenuItems(id);
+    return onSwitchView ? editorFileMenuItems(id, 'card', onSwitchView, onRemove) : fileMenuItems(id);
   }
 
   function more(e: MouseEvent) {

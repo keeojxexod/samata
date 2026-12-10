@@ -8,7 +8,8 @@
   import { split } from '../split.svelte';
   import { databases } from '../databases.svelte';
   import { api, fileUrl, normalizeFileUrl } from '../api';
-  import { library } from '../library.svelte';
+  import { fileKind, library } from '../library.svelte';
+  import FileKindIcon from '../ui/FileKindIcon.svelte';
   import { store } from '../store.svelte';
   import { ui } from '../ui.svelte';
   import { t } from '../i18n';
@@ -139,7 +140,11 @@
       />
     {:else}
       <div class="title">
-        {#if readOnly}
+        {#if dbId === FILES_DB_ID}
+          {@const f = library.byId.get(row.id)}
+          <span class="glyph">{#if f}<FileKindIcon kind={fileKind(f)} size={15} />{:else}<Icon name="file" size={14} />{/if}</span>
+          <span class:untitled={!row.cells.title}>{row.cells.title || t('common.untitled')}</span>
+        {:else if readOnly}
           {@const sp = databases.prop(dbId, 'status')}
           {@const so = sp ? (sp.config.options ?? []).find((o) => o.id === row.cells.status) : null}
           <span class="glyph"><StatusIcon id={so?.id ?? 'todo'} group={so?.group ?? 'todo'} color={so?.color} size={14} /></span>

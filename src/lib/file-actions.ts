@@ -3,6 +3,7 @@
 import type { Editor } from '@tiptap/core';
 import { fileUrl } from './api';
 import { library } from './library.svelte';
+import { store } from './store.svelte';
 import { ui, type MenuItem } from './ui.svelte';
 import { t } from './i18n';
 import type { FileMeta } from './types';
@@ -16,14 +17,14 @@ export async function renameFile(id: string) {
   if (res) await library.rename(id, res.value);
 }
 
-export function fileMenuItems(id: string): MenuItem[] {
+export function fileMenuItems(id: string, trashOpts?: { currentPageId?: string | null; onTrashed?: () => void }): MenuItem[] {
   const f = library.byId.get(id);
   if (!f) return [];
   return [
     { label: t('pages.file.openInDefaultApp'), icon: 'external', disabled: f.missing, action: () => void library.open(id) },
     { label: t('pages.showInFolder'), icon: 'folder', disabled: f.missing, action: () => void library.reveal(id) },
     { separator: true },
-    { label: t('common.actions.moveToTrash'), icon: 'trash', danger: true, action: () => void library.trash(id) },
+    { label: t('common.actions.moveToTrash'), icon: 'trash', danger: true, action: () => void library.trash(id, trashOpts) },
   ];
 }
 
@@ -31,6 +32,7 @@ export function editorFileMenuItems(
   id: string,
   currentView: FileViewMode,
   onSwitch: (view: FileViewMode) => void,
+  onRemove?: () => void,
 ): MenuItem[] {
   const f = library.byId.get(id);
   if (!f) return [];
@@ -41,7 +43,15 @@ export function editorFileMenuItems(
   if (f.mime.startsWith('image/')) {
     viewItems.push({ label: t('pages.file.viewImage'), icon: 'image', checked: currentView === 'image', action: () => onSwitch('image') });
   }
-  return [...viewItems, { separator: true }, ...fileMenuItems(id)];
+  return [...viewItems, { separator: true }, ...fileMenuItems(id, { currentPageId: store.currentId, onTrashed: onRemove })];
+}
+
+/** Removes a file node at `pos` from the editor. */
+export function removeFileNode(editor: Editor, pos: number) {
+  if (editor.isDestroyed) return;
+  const node = editor.state.doc.nodeAt(pos);
+  if (!node) return;
+  editor.chain().focus().deleteRange({ from: pos, to: pos + node.nodeSize }).run();
 }
 
 /** Switches a file reference node in the editor between chip, card, and image. */

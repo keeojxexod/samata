@@ -52,9 +52,6 @@
   import FilePicker from "./lib/components/FilePicker.svelte";
   import TagPicker from "./lib/components/TagPicker.svelte";
   import DatePickerPopover from "./lib/components/DatePickerPopover.svelte";
-  import HomeView from "./lib/views/HomeView.svelte";
-  import TagView from "./lib/views/TagView.svelte";
-  import CalendarView from "./lib/views/CalendarView.svelte";
   import EventSheet from "./lib/sheets/EventSheet.svelte";
   import ImportSheet from "./lib/sheets/ImportSheet.svelte";
   import { databases } from "./lib/databases.svelte";
@@ -591,20 +588,6 @@
       >
         {#if !store.loaded}
           <LoadingSkeleton />
-        {:else if store.view === "home"}
-          {#if planner.loaded && library.loaded}
-            <HomeView />
-          {:else}
-            <LoadingSkeleton compact />
-          {/if}
-        {:else if store.view === "tag" && store.tag}
-          {#key store.tag}<TagView name={store.tag} />{/key}
-        {:else if store.view === "calendar"}
-          {#if planner.loaded}
-            <CalendarView />
-          {:else}
-            <LoadingSkeleton compact />
-          {/if}
         {:else if store.view === "tasks" || (store.view === "page" && store.currentId === TASKS_DB_ID)}
           {#if databases.loaded}
             <DatabaseView id={TASKS_DB_ID} />

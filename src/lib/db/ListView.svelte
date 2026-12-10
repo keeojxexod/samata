@@ -3,6 +3,7 @@
   import PageIcon from '../components/PageIcon.svelte';
   import StatusIcon from '../ui/StatusIcon.svelte';
   import { tick } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import Icon from '../components/Icon.svelte';
   import Value from './Value.svelte';
   import { split } from '../split.svelte';
@@ -15,6 +16,8 @@
   import { Progressive, takeGrouped } from '../progressive.svelte';
   import { pinFirst, type Group } from './query';
   import { FILES_DB_ID, type DbRow, type DbView, type Property } from '../types';
+  import { fileKind, library } from '../library.svelte';
+  import FileKindIcon from '../ui/FileKindIcon.svelte';
   import { fileMenuItems } from '../file-actions';
 
   let { dbId, view, rows, groups, hideDetails = false }: { dbId: string; view: DbView; rows: DbRow[]; groups: Group[] | null; hideDetails?: boolean } = $props();
@@ -28,6 +31,19 @@
   let fresh = $state<string[]>([]);
   // Sub-items sit under their parent (folded until opened).
   const nested = $derived((c.subItems ?? 'nested') === 'nested' && !!databases.subItems(dbId));
+  let collapsed = new SvelteSet<string>();
+  function toggleGroup(key: string) {
+    if (collapsed.has(key)) collapsed.delete(key);
+    else collapsed.add(key);
+  }
+  function isParentCollapsed(key: string): boolean {
+    const parts = key.split('::');
+    for (let i = 1; i < parts.length; i++) {
+      if (collapsed.has(parts.slice(0, i).join('::'))) return true;
+    }
+    return false;
+  }
+
   const shaped = $derived.by(() => {
     const depth = new Map<string, number>();
     const kids = new Map<string, number>();
@@ -39,10 +55,17 @@
       return pinFirst(n.rows, fresh);
     };
     const folded = groups
-      ? groups.filter((g) => g.rows.length || (!c.hideEmptyGroups && g.key !== '')).map((g) => ({ ...g, total: g.rows.length, rows: fold(g.rows) }))
+      ? groups.filter((g) => g.rows.length || (g as Group & { depth?: number }).depth !== undefined || (!c.hideEmptyGroups && g.key !== '')).map((g) => ({ total: g.rows.length, ...g, rows: fold(g.rows) }))
       : null;
     const plain = folded ? [] : fold(rows);
-    const sections = folded ? takeGrouped(folded, (g) => g.rows, lazy.limit) : [{ group: null as (Group & { total?: number }) | null, items: plain.slice(0, lazy.limit) }];
+    let left = lazy.limit;
+    const sections = folded
+      ? folded.map((g) => {
+          const items = left > 0 ? g.rows.slice(0, left) : [];
+          left = Math.max(0, left - items.length);
+          return { group: g as Group & { total?: number; depth?: number }, items };
+        }).filter((s) => s.items.length > 0 || s.group.depth !== undefined)
+      : [{ group: null as (Group & { total?: number; depth?: number }) | null, items: plain.slice(0, lazy.limit) }];
     const count = folded ? folded.reduce((n, g) => n + g.rows.length, 0) : plain.length;
     return { sections, depth, kids, count };
   });
@@ -117,13 +140,18 @@
 
 <div class="list">
   {#each sections as s (s.group?.key ?? 'all')}
-    {#if s.group}
-      <div class="group">
-        {#if s.group.color}<span class="pill" style:--pill={s.group.color}><span>{s.group.label}</span></span>{:else}<span class="g-label">{s.group.label}</span>{/if}
-        <span class="count">{fmt.number(s.group.total ?? s.group.rows.length, { useGrouping: false })}</span>
-      </div>
-    {/if}
-    {#each s.items as row (row.id)}
+    {#if !s.group || !isParentCollapsed(s.group.key)}
+      {#if s.group}
+        <div class="group" style:padding-left={`${((s.group as Group & { depth?: number }).depth ?? 0) * 20}px`}>
+          <button class="chev" class:closed={collapsed.has(s.group.key)} onclick={() => toggleGroup(s.group!.key)} aria-label={collapsed.has(s.group.key) ? t('dbTable.group.show') : t('dbTable.group.hide')}>
+            <Icon name="chevron-down" size={13} stroke={2.2} />
+          </button>
+          {#if s.group.color}<span class="pill" style:--pill={s.group.color}><span>{s.group.label}</span></span>{:else}<span class="g-label">{s.group.label}</span>{/if}
+          <span class="count">{fmt.number(s.group.total ?? s.group.rows.length, { useGrouping: false })}</span>
+        </div>
+      {/if}
+      {#if !s.group || !collapsed.has(s.group.key)}
+        {#each s.items as row (row.id)}
       {@const page = store.byId.get(row.id)}
       {@const d = depth.get(row.id) ?? 0}
       {#if editing?.id === row.id}
@@ -151,9 +179,12 @@
               data-tip={t('dbViews.list.subItems', { count: k })}><Icon name="chevron-right" size={12} stroke={2.4} /></button
             >
           {/if}
-        <button class="line" class:nested onclick={() => openRow(row.id)} onfocus={() => { if (c.openInSidePanel) split.show(databases.targetPageId(row.id)); }} oncontextmenu={(e) => menu(e, row)}>
+        <button class="line" class:nested style:padding-left={s.group ? `${(((s.group as Group & { depth?: number }).depth ?? 0) + 1) * 20}px` : null} onclick={() => openRow(row.id)} onfocus={() => { if (c.openInSidePanel) split.show(databases.targetPageId(row.id)); }} oncontextmenu={(e) => menu(e, row)}>
           <span class="lead">
-            {#if readOnly}
+            {#if dbId === FILES_DB_ID}
+              {@const f = library.byId.get(row.id)}
+              {#if f}<FileKindIcon kind={fileKind(f)} size={15} />{:else}<Icon name="file" size={14} />{/if}
+            {:else if readOnly}
               {@const sp = databases.prop(dbId, 'status')}
               {@const so = sp ? (sp.config.options ?? []).find((o) => o.id === row.cells.status) : null}
               <StatusIcon id={so?.id ?? 'todo'} group={so?.group ?? 'todo'} color={so?.color} size={14} />
@@ -171,6 +202,8 @@
         </div>
       {/if}
     {/each}
+    {/if}
+    {/if}
   {/each}
   {#if sections.reduce((n, s) => n + s.items.length, 0) < total}<div class="more" {@attach lazy.more}></div>{/if}
   {#if !hideDetails && !readOnly}

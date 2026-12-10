@@ -363,6 +363,9 @@ class Store {
   async load() {
     this.#setPages(await api.listPages(), true);
     this.loaded = true;
+    void api.listRecentOpened().then((ids) => {
+      if (Array.isArray(ids)) this.recentOpened = ids;
+    }).catch(() => undefined);
     // Forget expanded state of pages that no longer exist.
     for (const id of Object.keys(prefs.expanded)) {
       if (!this.byId.has(id)) delete prefs.expanded[id];
@@ -437,6 +440,15 @@ class Store {
 
   // ------------------------------------------------------------- navigation
 
+  /** Recently opened page ids (newest first), stored in SQLite. */
+  recentOpened = $state<string[]>([]);
+
+  recordOpened(id: string) {
+    if (!id || this.recentOpened[0] === id) return;
+    this.recentOpened = [id, ...this.recentOpened.filter((x) => x !== id)].slice(0, 30);
+    void api.recordPageOpened(id).catch(() => undefined);
+  }
+
   open(id: string, { push = true }: { push?: boolean } = {}) {
     if (id === ALL_PAGES_DB_ID) {
       this.go('entries', { push });
@@ -456,6 +468,7 @@ class Store {
     this.currentId = id;
     prefs.lastPageId = id;
     prefs.lastView = 'page';
+    this.recordOpened(id);
     // Reveal the page in the sidebar.
     for (const a of this.ancestors(id)) prefs.expanded[a.id] = true;
     if (push) this.#push({ view: 'page', id });

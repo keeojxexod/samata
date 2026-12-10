@@ -1372,6 +1372,25 @@ mockIPC((cmd, payload) => {
   const internals = (window as any).__TAURI_INTERNALS__;
   const invoke = internals.invoke;
   internals.invoke = async (cmd: string, args: unknown, options?: { headers?: Record<string, string> }) => {
+    if (cmd === 'list_recent_opened') {
+      try {
+        return JSON.parse(localStorage.getItem('samata:recent_opened_v1') || '[]');
+      } catch {
+        return [];
+      }
+    }
+    if (cmd === 'record_page_opened') {
+      const id = String((args as { id?: string })?.id ?? '');
+      let list: string[] = [];
+      try {
+        list = JSON.parse(localStorage.getItem('samata:recent_opened_v1') || '[]');
+      } catch { }
+      const next = [id, ...list.filter((x) => x !== id)].slice(0, 30);
+      try {
+        localStorage.setItem('samata:recent_opened_v1', JSON.stringify(next));
+      } catch { }
+      return next;
+    }
     if (cmd === 'save_page_yjs') {
       const id = options?.headers?.['x-id'] ?? '';
       if (!rows.find((r) => r.id === id)?.sharedRoom) throw "That page isn't shared";

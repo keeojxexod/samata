@@ -752,6 +752,40 @@ pub fn sync_set_folder(app: AppHandle, db: State<Db>, folder: Option<String>) ->
 }
 
 #[tauri::command(async)]
+pub fn recover_db(db: State<Db>) -> Result<()> {
+    db.recover_connections()
+}
+
+use rusqlite::OptionalExtension;
+#[tauri::command(async)]
+pub fn list_recent_opened(db: State<Db>) -> Result<Vec<String>> {
+    let conn = db.conn();
+    let raw: Option<String> = conn
+        .query_row("SELECT value FROM meta WHERE key = 'recent_opened'", [], |r| r.get(0))
+        .optional()?;
+    Ok(raw.and_then(|s: String| serde_json::from_str(&s).ok()).unwrap_or_default())
+}
+
+#[tauri::command(async)]
+pub fn record_page_opened(db: State<Db>, id: String) -> Result<Vec<String>> {
+    let conn = db.conn();
+    let raw: Option<String> = conn
+        .query_row("SELECT value FROM meta WHERE key = 'recent_opened'", [], |r| r.get(0))
+        .optional()?;
+    let mut list: Vec<String> = raw.and_then(|s: String| serde_json::from_str(&s).ok()).unwrap_or_default();
+    list.retain(|x| x != &id);
+    list.insert(0, id);
+    list.truncate(30);
+    let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
+    conn.execute(
+        "INSERT INTO meta (key, value) VALUES ('recent_opened', ?1)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [json],
+    )?;
+    Ok(list)
+}
+
+#[tauri::command(async)]
 pub fn sync_now(app: AppHandle, db: State<Db>, full: Option<bool>) -> Result<SyncStatus> {
     let full_mode = full.unwrap_or(false);
     let status = db.sync_now_mode(full_mode)?;

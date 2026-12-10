@@ -40,7 +40,6 @@
     | 'sidebar'
     | 'writing'
     | 'capture'
-    | 'calendar'
     | 'reminders'
     | 'storage'
     | 'sync'
@@ -53,7 +52,6 @@
     { id: 'sidebar', icon: 'sidebar-left', label: t('settings.sidebar.title') },
     { id: 'writing', icon: 'pencil', label: t('settings.writing.title') },
     { id: 'capture', icon: 'bolt', label: t('settings.capture.title') },
-    { id: 'calendar', icon: 'calendar', label: t('settings.calendar.title') },
     { id: 'reminders', icon: 'bell', label: t('settings.reminders.title') },
     { id: 'storage', icon: 'database', label: t('settings.storage.title') },
     { id: 'sync', icon: 'repeat', label: t('settings.sync.title') },
@@ -156,15 +154,12 @@
 
   /** Each sidebar item's switch, by its key (sidebar-items.ts): a new item needs its sentence here. */
   const SHOW_IN_SIDEBAR = {
-    home: 'settings.sidebar.show.home',
-    calendar: 'settings.sidebar.show.calendar',
     tasks: 'settings.sidebar.show.tasks',
     files: 'settings.sidebar.show.files',
     entries: 'settings.sidebar.show.entries',
     favorites: 'settings.sidebar.show.favorites',
     databases: 'settings.sidebar.show.databases',
-    tags: 'settings.sidebar.show.tags',
-  } as const satisfies Record<SidebarItem, MessageKey>;
+  } as const satisfies Partial<Record<SidebarItem, MessageKey>>;
 
   /** The wheel's rim is this much chroma (as vivid as sRGB gets for most hues). */
   const MAX_CHROMA = 0.3;
@@ -540,7 +535,7 @@
 
     <h3 class="group-title with-icon" id="settings-sidebar"><Icon name="sidebar-left" size={15} /> {t('settings.sidebar.title')}</h3>
     <div class="group">
-      {#each SIDEBAR_ITEMS as item (item.key)}
+      {#each SIDEBAR_ITEMS.filter((item) => item.key in SHOW_IN_SIDEBAR) as item (item.key)}
         <div class="group-row">
           <div class="row-label">{item.label}</div>
           <Switch on={shownInSidebar(item.key)} label={t(SHOW_IN_SIDEBAR[item.key])} onchange={() => setShownInSidebar(item.key, !shownInSidebar(item.key))} />

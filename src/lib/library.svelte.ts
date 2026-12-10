@@ -12,7 +12,7 @@ import type { Assignment, FileMeta, PageMeta } from './types';
 const MAX_MB = 250;
 const MAX_BYTES = MAX_MB * 1024 * 1024;
 
-export type FileKind = 'image' | 'pdf' | 'doc' | 'sheet' | 'slides' | 'audio' | 'video' | 'archive' | 'code' | 'text' | 'other';
+export type FileKind = 'image' | 'pdf' | 'doc' | 'sheet' | 'slides' | 'audio' | 'video' | 'archive' | 'code' | 'text' | 'app' | 'other';
 
 /**
  * How each kind looks. `label` is in the interface's language; `labelKey` is
@@ -38,6 +38,7 @@ export const KINDS: Record<FileKind, KindInfo> = {
   archive: kind('library.kinds.archive', 'archive', 'var(--c-gray)'),
   code: kind('library.kinds.code', 'code', 'var(--c-teal)'),
   text: kind('library.kinds.text', 'file-text', 'var(--c-gray)'),
+  app: kind('library.kinds.app', 'terminal', 'var(--c-indigo)'),
   other: kind('library.kinds.file', 'file', 'var(--c-gray)'),
 };
 
@@ -50,6 +51,7 @@ const EXT_KIND: Record<string, FileKind> = {
   js: 'code', ts: 'code', py: 'code', rs: 'code', c: 'code', cpp: 'code', h: 'code', java: 'code',
   json: 'code', html: 'code', css: 'code', sql: 'code', ipynb: 'code', tex: 'code',
   txt: 'text', md: 'text', log: 'text',
+  exe: 'app', msi: 'app', dmg: 'app', pkg: 'app', appimage: 'app', deb: 'app', rpm: 'app', apk: 'app', bat: 'app', cmd: 'app', sh: 'app',
 };
 
 export function extOf(name: string): string {
@@ -219,11 +221,12 @@ class Library {
     }
   }
 
-  async trash(id: string) {
+  async trash(id: string, opts?: { currentPageId?: string | null; onTrashed?: () => void }) {
     const f = this.byId.get(id);
     if (!f) return;
     const { pages, assignments } = this.usedIn(id);
-    const uses = pages.length + assignments.length;
+    const otherPages = opts?.currentPageId ? pages.filter((p) => p.id !== opts.currentPageId) : pages;
+    const uses = otherPages.length + assignments.length;
     if (uses) {
       const ok = await ui.confirm({
         title: t('library.files.trashTitle'),
@@ -235,6 +238,7 @@ class Library {
     }
     try {
       f.deletedAt = await api.trashItem('files', id);
+      opts?.onTrashed?.();
       ui.toast(t('library.files.movedToTrash', { name: f.name }), { label: t('common.actions.undo'), run: () => void this.restore(id) });
     } catch (e) {
       ui.error(e);

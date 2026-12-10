@@ -185,13 +185,10 @@
   }
 
   const GOTO = [
-    command('home', 'common.views.home', 'onboarding.search.commands.homeWords', 'home', () => store.go('home')),
     command('capture', 'onboarding.search.commands.quickCapture', 'onboarding.search.commands.quickCaptureWords', 'today', () => {
       store.openDaily(clock.today);
       ui.focusEditor = true;
     }),
-    command('calendar', 'common.views.calendar', 'onboarding.search.commands.calendarWords', 'calendar', () => store.go('calendar')),
-    command('importCalendar', 'onboarding.search.commands.importCalendar', 'onboarding.search.commands.importCalendarWords', 'download', () => void importCalendar()),
     command('files', 'common.views.files', 'onboarding.search.commands.filesWords', 'files', () => store.go('files')),
     command('entries', 'common.views.entries', 'common.views.entries', 'table', () => store.go('entries')),
     command('newTab', 'onboarding.search.commands.newTab', 'onboarding.search.commands.newTabWords', 'plus', () => void tabs.newTab()),
@@ -241,6 +238,26 @@
         side: () => split.show(hit.id),
       };
     });
+    if (!q) {
+      for (const id of store.recentOpened) {
+        if (seenPageIds.has(id)) continue;
+        const meta = store.byId.get(id);
+        if (!meta || meta.deletedAt) continue;
+        seenPageIds.add(id);
+        const sysIcon = id === TASKS_DB_ID ? 'check-square' : id === ALL_PAGES_DB_ID ? 'table' : undefined;
+        out.push({
+          key: `recent:${id}`,
+          group: 'recent',
+          title: pageDisplayTitle(meta, clock.today) || t('common.untitled'),
+          emoji: sysIcon ? undefined : meta.icon || undefined,
+          icon: sysIcon ?? (meta.icon ? undefined : meta.kind === 'database' ? 'database' : 'page'),
+          path: pathOf(id) || undefined,
+          meta: relativeTime(meta.updatedAt),
+          run: () => store.open(id),
+          side: () => split.show(id),
+        });
+      }
+    }
     if (q) {
       for (const p of store.all) {
         if (p.kind !== 'daily' || p.deletedAt || seenPageIds.has(p.id)) continue;
@@ -367,24 +384,28 @@
         meta: t('onboarding.search.kinds.database'),
         run: () => void databases.create({ title: q }),
       },
-      {
-        key: 'new-assignment',
-        group: 'create',
-        title: t('onboarding.search.newAssignment', { query: q }),
-        icon: 'assignment',
-        meta: t('onboarding.search.kinds.assignment'),
-        run: () => planner.newAssignment({ title: q }),
-      },
-      {
-        key: 'new-event',
-        group: 'create',
-        title: t('onboarding.search.newEvent', { query: q }),
-        icon: 'calendar',
-        meta: t('onboarding.search.kinds.event'),
-        run: () => planner.newEvent({ title: q, startDate: clock.today, endDate: clock.today, startTime: '09:00', endTime: '10:00' }),
-      },
     );
     // Last: saving the results as a page is the broadest of the create actions.
+    if (!q) {
+      for (const id of store.recentOpened) {
+        if (seenPageIds.has(id)) continue;
+        const meta = store.byId.get(id);
+        if (!meta || meta.deletedAt) continue;
+        seenPageIds.add(id);
+        const sysIcon = id === TASKS_DB_ID ? 'check-square' : id === ALL_PAGES_DB_ID ? 'table' : undefined;
+        out.push({
+          key: `recent:${id}`,
+          group: 'recent',
+          title: pageDisplayTitle(meta, clock.today) || t('common.untitled'),
+          emoji: sysIcon ? undefined : meta.icon || undefined,
+          icon: sysIcon ?? (meta.icon ? undefined : meta.kind === 'database' ? 'database' : 'page'),
+          path: pathOf(id) || undefined,
+          meta: relativeTime(meta.updatedAt),
+          run: () => store.open(id),
+          side: () => split.show(id),
+        });
+      }
+    }
     if (q) {
       out.push({
         key: 'new-search-page',

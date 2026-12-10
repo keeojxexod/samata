@@ -1,4 +1,17 @@
-import { invoke, convertFileSrc } from '@tauri-apps/api/core';
+import { invoke as tauriInvoke, convertFileSrc } from '@tauri-apps/api/core';
+
+async function invoke<T>(cmd: string, args?: unknown, options?: unknown): Promise<T> {
+  try {
+    return await tauriInvoke<T>(cmd, args as any, options as any);
+  } catch (e) {
+    const msg = typeof e === 'string' ? e : e instanceof Error ? e.message : String(e);
+    if (cmd !== 'recover_db' && /locking protocol|disk is full/i.test(msg)) {
+      await tauriInvoke('recover_db');
+      return await tauriInvoke<T>(cmd, args as any, options as any);
+    }
+    throw e;
+  }
+}
 import type {
   Assignment,
   AssignmentPatch,
@@ -94,6 +107,8 @@ export const api = {
     return invoke<FileMeta>('save_file', bytes, { headers });
   },
   listFiles: () => invoke<FileMeta[]>('list_files'),
+  listRecentOpened: () => invoke<string[]>('list_recent_opened'),
+  recordPageOpened: (id: string) => invoke<string[]>('record_page_opened', { id }),
   updateFile: (id: string, patch: { name?: string }) => invoke<FileMeta>('update_file', { id, patch }),
   fileUsage: () => invoke<FileUsage[]>('file_usage'),
   openFile: (id: string) => invoke<void>('open_file', { id }),

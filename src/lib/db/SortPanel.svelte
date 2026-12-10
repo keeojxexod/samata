@@ -64,9 +64,6 @@
   {#if unused.length}
     <button class="pop-item add" onclick={() => save([...rules, { prop: unused[0].id, dir: 'asc' }])}><Icon name="plus" size={14} /><span class="grow">{t('dbEdit.sort.add')}</span></button>
   {/if}
-  {#if rules.length}
-    <button class="pop-item add" onclick={() => save([])}><Icon name="x" size={14} /><span class="grow">{t('dbEdit.sort.clear')}</span></button>
-  {/if}
 </div>
 
 <style>
@@ -83,10 +80,15 @@
   }
   .lead {
     flex: none;
-    width: 48px;
+    width: 96px;
+    white-space: nowrap;
     font-size: var(--fs-footnote);
     color: var(--text-3);
     text-align: right;
+  }
+  .rule select {
+    flex: 1;
+    min-width: 140px;
   }
   .rule select {
     flex: 1;

@@ -11,7 +11,7 @@
   import { canGroup } from './query';
   import { typeInfo } from './schema';
   import { store } from '../store.svelte';
-  import { FILES_DB_ID, type DbView, type ViewType } from '../types';
+  import { FILES_DB_ID, TASKS_DB_ID, type DbView, type ViewType } from '../types';
   import { t, type TextKey } from '../i18n';
   type Label = TextKey;
 
@@ -207,7 +207,7 @@
       </select>
     </div>
   {/if}
-  {#if dbId !== FILES_DB_ID && (view.type === 'table' || view.type === 'board' || view.type === 'gallery' || view.type === 'list')}
+  {#if dbId !== FILES_DB_ID && dbId !== TASKS_DB_ID && (view.type === 'table' || view.type === 'board' || view.type === 'gallery' || view.type === 'list')}
     <div class="pop-row">
       <span class="label">{t('dbTable.view.openInSidePanel')}</span>
       <Switch on={!!c.openInSidePanel} label={t('dbTable.view.openInSidePanel')} onchange={() => set({ openInSidePanel: !c.openInSidePanel })} />

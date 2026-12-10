@@ -24,6 +24,8 @@
     "@code": "the kind of a file: source code (.js, .py, .html)",
     "text": "Text",
     "@text": "the kind of a file: plain text (.txt, .md)",
+    "app": "Application",
+    "@app": "the kind of a file: an executable or installer (.exe, .msi, .dmg)",
     "file": "File",
     "@file": "the kind of a file that is none of the other kinds: just a file"
   },

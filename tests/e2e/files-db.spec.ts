@@ -10,6 +10,19 @@ test('Files virtual database displays library files, embeds on pages, and slash 
     await expect(dbv.locator('h1.title')).toHaveText(/Files|Файлы/);
     await expect(dbv).toContainText(/Extension|Расширение/);
     await expect(dbv).toContainText(/Size|Размер/);
+
+    // Switch to List view and verify grouping works
+    const listTab = dbv.locator('.tab', { hasText: /List|Список/ }).first();
+    await listTab.click();
+    await expect(dbv.locator('.list')).toBeVisible();
+
+    const groupBtn = dbv.locator('button[aria-label*="Group"], button[aria-label*="Групп"]').first();
+    await groupBtn.click();
+    await page.locator('.popover .pop-item.add').first().click();
+    await expect(dbv.locator('.list .group').first()).toBeVisible();
+
+    // Switch back to Table view
+    await dbv.locator('.tab', { hasText: /Files|Файлы/ }).first().click();
   });
 
   await test.step('slash Attach files adds files to Files database and inserts file chips on page', async () => {
@@ -139,4 +152,18 @@ test('pending upload chip animates while copying, survives page switch, and repo
   ]);
 
   await expect(page.locator('.toast', { hasText: /broken\.bin/ })).toBeVisible();
+});
+
+test('Ctrl+K shows recently opened pages', async ({ page }) => {
+  await open(page);
+  // Open two pages from sidebar
+  await page.locator('.sidebar [role="treeitem"]').nth(0).click();
+  await page.locator('.sidebar [role="treeitem"]').nth(1).click();
+  const stored = await page.evaluate(() => localStorage.getItem('samata:recent_opened_v1'));
+  expect(stored).toBeTruthy();
+  expect(JSON.parse(stored!).length).toBeGreaterThanOrEqual(2);
+  // Open Search palette
+  await page.locator('.sidebar .search').click();
+  const recentRows = page.locator('[role="dialog"] [role="option"], [role="dialog"] button');
+  await expect(recentRows.first()).toBeVisible();
 });

@@ -6,15 +6,16 @@
   "kinds": {
     "image": "Изображение",
     "pdf": "PDF",
-    "document": "Документ",
-    "spreadsheet": "Таблица",
+    "document": "Документ Word",
+    "spreadsheet": "Документ Excel",
     "presentation": "Презентация",
     "audio": "Аудио",
     "video": "Видео",
     "archive": "Архив",
     "code": "Код",
-    "text": "Текст",
-    "file": "Файл"
+    "text": "Документ",
+    "app": "Приложение",
+    "file": "Прочее"
   },
   "files": {
     "subtitle": {
