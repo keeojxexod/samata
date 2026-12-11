@@ -30,7 +30,7 @@ class SyncManager {
       // Ignore outside Tauri or in preview/mock mode.
     }
     await this.refreshStatus();
-    if (this.status?.folder) {
+    if (this.status?.mode && this.status.mode !== 'none') {
       await this.syncNow(true, false);
     }
   }
@@ -53,11 +53,15 @@ class SyncManager {
   }
 
   async syncNow(quiet = false, full = !quiet) {
-    if (!this.status?.folder && !quiet) {
+    if ((!this.status?.mode || this.status.mode === 'none') && !quiet) {
       await this.refreshStatus();
     }
-    if (quiet && !this.status?.folder) return;
+    if (quiet && (!this.status?.mode || this.status.mode === 'none')) return;
     await this.#run(quiet, () => api.syncNow(full));
+  }
+
+  async setWebdav(url: string | null, username: string | null, password: string | null) {
+    await this.#run(false, () => api.syncSetWebdav(url, username, password));
   }
 
   async applyRemoteUpdates() {

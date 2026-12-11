@@ -38,7 +38,11 @@ impl Drop for WatcherGuard {
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncStatus {
+    pub mode: String,
     pub folder: Option<String>,
+    pub webdav_url: Option<String>,
+    pub webdav_username: Option<String>,
+    pub webdav_has_password: bool,
     pub device_id: String,
     pub last_sync: Option<i64>,
     pub pending: usize,
@@ -212,6 +216,258 @@ impl SyncTransport for FolderTransport {
         }
         Ok(())
     }
+}
+
+/// Exchanging delta batches and snapshots over WebDAV
+/// (`<base>/deltas/<device>/<seq>.json` and `<base>/deltas/<device>/snapshot.json`).
+pub struct WebDavTransport {
+    pub base_url: String,
+    pub username: String,
+    pub password: String,
+    client: reqwest::blocking::Client,
+}
+
+impl WebDavTransport {
+    pub fn new(base_url: String, username: String, password: String) -> Result<Self> {
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(30))
+            .build()
+            .map_err(|e| crate::db::Error(e.to_string()))?;
+        Ok(Self {
+            base_url: base_url.trim_end_matches('/').to_string(),
+            username,
+            password,
+            client,
+        })
+    }
+
+    fn url(&self, rel: &str) -> String {
+        let rel = rel.trim_start_matches('/');
+        if rel.is_empty() {
+            self.base_url.clone()
+        } else {
+            format!("{}/{}", self.base_url, rel)
+        }
+    }
+
+    fn req(&self, method: reqwest::Method, rel: &str) -> reqwest::blocking::RequestBuilder {
+        let mut r = self.client.request(method, self.url(rel));
+        if !self.username.is_empty() || !self.password.is_empty() {
+            r = r.basic_auth(&self.username, Some(&self.password));
+        }
+        r
+    }
+
+    fn ensure_collection(&self, rel: &str) -> Result<()> {
+        let mut acc = String::new();
+        for seg in rel.split('/').filter(|s| !s.is_empty()) {
+            if !acc.is_empty() {
+                acc.push('/');
+            }
+            acc.push_str(seg);
+            let mkcol = reqwest::Method::from_bytes(b"MKCOL").unwrap();
+            let resp = self
+                .req(mkcol, &acc)
+                .send()
+                .map_err(|e| crate::db::Error(e.to_string()))?;
+            let status = resp.status().as_u16();
+            // 201 Created, 405 Method Not Allowed (already exists), 301/302/409
+            if status != 201 && status != 405 && status != 200 && status != 204 {
+                if status >= 400 && status != 409 {
+                    return fail(&format!("WebDAV MKCOL {acc} failed: HTTP {status}"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn propfind_children(&self, rel: &str) -> Result<Vec<String>> {
+        let propfind = reqwest::Method::from_bytes(b"PROPFIND").unwrap();
+        let body = r#"<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:prop><D:resourcetype/></D:prop></D:propfind>"#;
+        let resp = self
+            .req(propfind, rel)
+            .header("Depth", "1")
+            .header("Content-Type", "application/xml; charset=utf-8")
+            .body(body)
+            .send()
+            .map_err(|e| crate::db::Error(e.to_string()))?;
+        let status = resp.status().as_u16();
+        if status == 404 {
+            return Ok(Vec::new());
+        }
+        if status >= 400 {
+            return fail(&format!("WebDAV PROPFIND {rel} failed: HTTP {status}"));
+        }
+        let text = resp
+            .text()
+            .map_err(|e| crate::db::Error(e.to_string()))?;
+        let mut out = Vec::new();
+        let mut rest = text.as_str();
+        while let Some(start) = rest.find("href>") {
+            let after = &rest[start + 5..];
+            if let Some(end) = after.find("</") {
+                let href = after[..end].trim().trim_end_matches('/');
+                if let Some(last) = href.rsplit('/').next() {
+                    if !last.is_empty() {
+                        out.push(last.to_string());
+                    }
+                }
+                rest = &after[end + 2..];
+            } else {
+                break;
+            }
+        }
+        // First href in PROPFIND Depth: 1 is usually the directory itself.
+        let dir_name = rel.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+        if let Some(pos) = out.iter().position(|s| s == dir_name) {
+            out.remove(pos);
+        }
+        Ok(out)
+    }
+}
+
+impl SyncTransport for WebDavTransport {
+    fn list_peers(&self, my_device: &str) -> Result<Vec<String>> {
+        let mut peers: Vec<String> = self
+            .propfind_children("deltas")?
+            .into_iter()
+            .filter(|name| name != my_device && !name.starts_with('.'))
+            .collect();
+        peers.sort();
+        Ok(peers)
+    }
+
+    fn read_snapshot(&self, peer: &str) -> Result<Option<Vec<u8>>> {
+        let resp = self
+            .req(reqwest::Method::GET, &format!("deltas/{peer}/snapshot.json"))
+            .send()
+            .map_err(|e| crate::db::Error(e.to_string()))?;
+        if resp.status().as_u16() == 404 {
+            return Ok(None);
+        }
+        if !resp.status().is_success() {
+            return fail(&format!("WebDAV GET snapshot failed: HTTP {}", resp.status()));
+        }
+        let bytes = resp
+            .bytes()
+            .map_err(|e| crate::db::Error(e.to_string()))?;
+        Ok(Some(bytes.to_vec()))
+    }
+
+    fn write_snapshot(&self, my_device: &str, bytes: &[u8]) -> Result<()> {
+        self.ensure_collection(&format!("deltas/{my_device}"))?;
+        let resp = self
+            .req(reqwest::Method::PUT, &format!("deltas/{my_device}/snapshot.json"))
+            .body(bytes.to_vec())
+            .send()
+            .map_err(|e| crate::db::Error(e.to_string()))?;
+        if !resp.status().is_success() {
+            return fail(&format!("WebDAV PUT snapshot failed: HTTP {}", resp.status()));
+        }
+        Ok(())
+    }
+
+    fn has_snapshot(&self, my_device: &str) -> Result<bool> {
+        let resp = self
+            .req(reqwest::Method::HEAD, &format!("deltas/{my_device}/snapshot.json"))
+            .send()
+            .map_err(|e| crate::db::Error(e.to_string()))?;
+        Ok(resp.status().is_success())
+    }
+
+    fn max_seq(&self, device: &str) -> Result<u64> {
+        let children = self.propfind_children(&format!("deltas/{device}"))?;
+        Ok(children
+            .iter()
+            .filter_map(|name| parse_batch_seq(name))
+            .max()
+            .unwrap_or(0))
+    }
+
+    fn list_batches(&self, peer: &str) -> Result<Vec<String>> {
+        let mut items: Vec<(u64, String)> = self
+            .propfind_children(&format!("deltas/{peer}"))?
+            .into_iter()
+            .filter_map(|name| parse_batch_seq(&name).map(|seq| (seq, name)))
+            .collect();
+        items.sort_by_key(|(seq, _)| *seq);
+        Ok(items.into_iter().map(|(_, name)| name).collect())
+    }
+
+    fn read_batch(&self, peer: &str, name: &str) -> Result<Vec<u8>> {
+        let resp = self
+            .req(reqwest::Method::GET, &format!("deltas/{peer}/{name}"))
+            .send()
+            .map_err(|e| crate::db::Error(e.to_string()))?;
+        if !resp.status().is_success() {
+            return fail(&format!("WebDAV GET batch {name} failed: HTTP {}", resp.status()));
+        }
+        let bytes = resp
+            .bytes()
+            .map_err(|e| crate::db::Error(e.to_string()))?;
+        Ok(bytes.to_vec())
+    }
+
+    fn write_batch(&self, my_device: &str, name: &str, bytes: &[u8]) -> Result<()> {
+        self.ensure_collection(&format!("deltas/{my_device}"))?;
+        let resp = self
+            .req(reqwest::Method::PUT, &format!("deltas/{my_device}/{name}"))
+            .body(bytes.to_vec())
+            .send()
+            .map_err(|e| crate::db::Error(e.to_string()))?;
+        if !resp.status().is_success() {
+            return fail(&format!("WebDAV PUT batch {name} failed: HTTP {}", resp.status()));
+        }
+        Ok(())
+    }
+
+    fn delete_batches_before(&self, my_device: &str, seq_lt: u64) -> Result<()> {
+        for name in self.list_batches(my_device)? {
+            if let Some(seq) = parse_batch_seq(&name) {
+                if seq < seq_lt {
+                    let _ = self
+                        .req(reqwest::Method::DELETE, &format!("deltas/{my_device}/{name}"))
+                        .send();
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn webdav_password_get(conn: &Connection) -> Option<String> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if let Ok(entry) = keyring::Entry::new("samata", "webdav_password") {
+        if let Ok(pw) = entry.get_password() {
+            if !pw.is_empty() {
+                return Some(pw);
+            }
+        }
+    }
+    meta_get(conn, "webdav_password")
+        .ok()
+        .flatten()
+        .filter(|s| !s.is_empty())
+}
+
+fn webdav_password_set(conn: &Connection, password: &str) -> Result<()> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if let Ok(entry) = keyring::Entry::new("samata", "webdav_password") {
+        if entry.set_password(password).is_ok() {
+            let _ = conn.execute("DELETE FROM sync_meta WHERE key = 'webdav_password'", []);
+            return Ok(());
+        }
+    }
+    meta_set(conn, "webdav_password", password)
+}
+
+fn webdav_password_clear(conn: &Connection) -> Result<()> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    if let Ok(entry) = keyring::Entry::new("samata", "webdav_password") {
+        let _ = entry.delete_credential();
+    }
+    conn.execute("DELETE FROM sync_meta WHERE key = 'webdav_password'", [])?;
+    Ok(())
 }
 
 fn parse_hlc(s: &str) -> Option<(u64, u32)> {
@@ -492,11 +748,26 @@ impl Db {
     pub fn sync_status(&self) -> Result<SyncStatus> {
         let conn = self.conn();
         let folder = meta_get(&conn, "sync_folder")?.filter(|s| !s.is_empty());
+        let webdav_url = meta_get(&conn, "webdav_url")?.filter(|s| !s.is_empty());
+        let webdav_username = meta_get(&conn, "webdav_username")?.filter(|s| !s.is_empty());
+        let webdav_has_password = webdav_password_get(&conn).is_some();
+        let stored_mode = meta_get(&conn, "sync_mode")?.filter(|s| !s.is_empty());
+        let mode = match stored_mode.as_deref() {
+            Some("webdav") if webdav_url.is_some() => "webdav".to_string(),
+            Some("folder") if folder.is_some() => "folder".to_string(),
+            _ if webdav_url.is_some() => "webdav".to_string(),
+            _ if folder.is_some() => "folder".to_string(),
+            _ => "none".to_string(),
+        };
         let device_id = ensure_device_id(&conn)?;
         let last_sync = meta_get(&conn, "last_sync")?.and_then(|s| s.parse::<i64>().ok());
         let pending: i64 = conn.query_row("SELECT count(*) FROM sync_outbox", [], |r| r.get(0))?;
         Ok(SyncStatus {
+            mode,
             folder,
+            webdav_url,
+            webdav_username,
+            webdav_has_password,
             device_id,
             last_sync,
             pending: pending.max(0) as usize,
@@ -515,20 +786,64 @@ impl Db {
                 {
                     let conn = self.conn();
                     let prev = meta_get(&conn, "sync_folder")?;
-                    if prev.as_deref() != Some(dir) {
+                    let prev_mode = meta_get(&conn, "sync_mode")?;
+                    if prev.as_deref() != Some(dir) || prev_mode.as_deref() != Some("folder") {
                         conn.execute(
                             "DELETE FROM sync_meta WHERE key LIKE 'cursor:%' OR key LIKE 'cursor_seq:%' OR key IN ('local_seq', 'seeded_all')",
                             [],
                         )?;
                     }
                     meta_set(&conn, "sync_folder", dir)?;
+                    meta_set(&conn, "sync_mode", "folder")?;
                 }
                 self.sync_now_mode(true)
             }
             None => {
                 {
                     let conn = self.conn();
-                    conn.execute("DELETE FROM sync_meta WHERE key = 'sync_folder'", [])?;
+                    conn.execute("DELETE FROM sync_meta WHERE key IN ('sync_folder', 'sync_mode')", [])?;
+                }
+                self.sync_status()
+            }
+        }
+    }
+
+    pub fn set_webdav_config(
+        &self,
+        url: Option<&str>,
+        username: Option<&str>,
+        password: Option<&str>,
+    ) -> Result<SyncStatus> {
+        let cleaned_url = url.map(str::trim).filter(|s| !s.is_empty());
+        match cleaned_url {
+            Some(u) => {
+                {
+                    let conn = self.conn();
+                    let prev_url = meta_get(&conn, "webdav_url")?;
+                    let prev_mode = meta_get(&conn, "sync_mode")?;
+                    if prev_url.as_deref() != Some(u) || prev_mode.as_deref() != Some("webdav") {
+                        conn.execute(
+                            "DELETE FROM sync_meta WHERE key LIKE 'cursor:%' OR key LIKE 'cursor_seq:%' OR key IN ('local_seq', 'seeded_all')",
+                            [],
+                        )?;
+                    }
+                    meta_set(&conn, "webdav_url", u)?;
+                    meta_set(&conn, "webdav_username", username.unwrap_or("").trim())?;
+                    if let Some(pw) = password.filter(|s| !s.is_empty()) {
+                        webdav_password_set(&conn, pw)?;
+                    }
+                    meta_set(&conn, "sync_mode", "webdav")?;
+                }
+                self.sync_now_mode(true)
+            }
+            None => {
+                {
+                    let conn = self.conn();
+                    conn.execute(
+                        "DELETE FROM sync_meta WHERE key IN ('webdav_url', 'webdav_username', 'sync_mode')",
+                        [],
+                    )?;
+                    webdav_password_clear(&conn)?;
                 }
                 self.sync_status()
             }
@@ -541,12 +856,24 @@ impl Db {
 
     pub fn sync_now_mode(&self, full: bool) -> Result<SyncStatus> {
         let _guard = SYNC_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-        let folder = {
-            let conn = self.conn();
-            meta_get(&conn, "sync_folder")?.filter(|s| !s.is_empty())
-        };
-        let Some(folder) = folder else {
-            return self.sync_status();
+        let st = self.sync_status()?;
+        if st.mode == "webdav" {
+            let Some(url) = st.webdav_url.clone() else {
+                return Ok(st);
+            };
+            let username = st.webdav_username.clone().unwrap_or_default();
+            let password = {
+                let conn = self.conn();
+                webdav_password_get(&conn).unwrap_or_default()
+            };
+            let transport = WebDavTransport::new(url, username, password)?;
+            return self.sync_with_transport_mode(&transport, full);
+        }
+        if st.mode != "folder" {
+            return Ok(st);
+        }
+        let Some(folder) = st.folder else {
+            return Ok(st);
         };
         let root = PathBuf::from(&folder);
         if !root.is_dir() {
@@ -824,14 +1151,11 @@ impl Db {
             (folder, pending.max(0) as usize)
         };
 
-        Ok(SyncStatus {
-            folder,
-            device_id: my_device,
-            last_sync: Some(ts),
-            pending,
-            pulled,
-            pushed,
-        })
+        let mut status = self.sync_status()?;
+        status.last_sync = Some(ts);
+        status.pulled = pulled;
+        status.pushed = pushed;
+        Ok(status)
     }
 }
 

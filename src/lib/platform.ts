@@ -10,6 +10,10 @@ export function isDesktop(): boolean {
 /** A Mac: Cmd is the shortcut key, and macOS draws the window's own buttons
  *  (tauri.macos.conf.json). While developing, ?mac in the address pretends. */
 export const isMac = /Mac/i.test(navigator.platform) || (import.meta.env.DEV && new URLSearchParams(location.search).has('mac'));
+export const isLinux = /Linux/i.test(navigator.platform) && !/Android/i.test(navigator.userAgent);
+if (typeof document !== 'undefined' && isLinux) {
+  document.documentElement.classList.add('platform-linux');
+}
 
 /** The shortcut key and Alt, as this system names them (and, off a Mac, as
  *  keyboards in the interface's language print them: Strg in German). */

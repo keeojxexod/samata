@@ -212,6 +212,8 @@ export const api = {
   getSystemTheme: () => invoke<string>('get_system_theme'),
   syncStatus: () => invoke<SyncStatus>('sync_status'),
   syncSetFolder: (folder: string | null) => invoke<SyncStatus>('sync_set_folder', { folder }),
+  syncSetWebdav: (url: string | null, username: string | null, password: string | null) =>
+    invoke<SyncStatus>('sync_set_webdav', { url, username, password }),
   syncNow: (full = false) => invoke<SyncStatus>('sync_now', { full }),
 
   setTraySettings: (closeToTray: boolean, openLabel?: string, quitLabel?: string) =>

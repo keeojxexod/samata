@@ -62,6 +62,20 @@
   let scrollEl = $state<HTMLElement | null>(null);
   let jumpingUntil = 0;
 
+  let syncModeTab = $state<'folder' | 'webdav'>('folder');
+  let webdavUrl = $state('');
+  let webdavUsername = $state('');
+  let webdavPassword = $state('');
+
+  $effect(() => {
+    const st = sync.status;
+    if (!st) return;
+    if (st.mode === 'webdav') syncModeTab = 'webdav';
+    else if (st.mode === 'folder') syncModeTab = 'folder';
+    if (!webdavUrl && st.webdavUrl) webdavUrl = st.webdavUrl;
+    if (!webdavUsername && st.webdavUsername) webdavUsername = st.webdavUsername;
+  });
+
   function sectionOffsetTop(id: SectionId): number | null {
     if (!scrollEl) return null;
     const el = document.getElementById(`settings-${id}`);
@@ -655,16 +669,96 @@
     <h3 class="group-title with-icon" id="settings-sync"><Icon name="repeat" size={15} /> {t('settings.sync.title')}</h3>
     <div class="group">
       <div class="group-row">
-        <div class="row-label path-label">
-          {t('settings.sync.folder')}
-          <small class="path" data-tip={sync.status?.folder ?? ''}>{sync.status?.folder ?? t('settings.sync.notSet')}</small>
+        <div class="row-label">
+          Способ синхронизации
+          <small>Выберите папку или сервер WebDAV</small>
         </div>
-        <button class="btn small raised" disabled={sync.syncing} onclick={() => void sync.chooseFolder()}>{t('settings.sync.choose')}</button>
-        {#if sync.status?.folder}
-          <button class="btn small raised" disabled={sync.syncing} onclick={() => void sync.disconnect()}>{t('settings.sync.disconnect')}</button>
-        {/if}
+        <div class="seg" role="radiogroup" aria-label="Способ синхронизации">
+          <button
+            type="button"
+            class="seg-btn"
+            class:active={syncModeTab === 'folder'}
+            onclick={() => (syncModeTab = 'folder')}
+          >Папка</button>
+          <button
+            type="button"
+            class="seg-btn"
+            class:active={syncModeTab === 'webdav'}
+            onclick={() => (syncModeTab = 'webdav')}
+          >WebDAV</button>
+        </div>
       </div>
-      {#if sync.status?.folder}
+
+      {#if syncModeTab === 'folder'}
+        <div class="group-row">
+          <div class="row-label path-label">
+            {t('settings.sync.folder')}
+            <small class="path" data-tip={sync.status?.folder ?? ''}>{sync.status?.folder ?? t('settings.sync.notSet')}</small>
+          </div>
+          <button class="btn small raised" disabled={sync.syncing} onclick={() => void sync.chooseFolder()}>{t('settings.sync.choose')}</button>
+          {#if sync.status?.mode === 'folder' && sync.status?.folder}
+            <button class="btn small raised" disabled={sync.syncing} onclick={() => void sync.disconnect()}>{t('settings.sync.disconnect')}</button>
+          {/if}
+        </div>
+      {:else}
+        <div class="group-row">
+          <div class="row-label">
+            URL сервера WebDAV
+            <small>Например: https://cloud.example.com/remote.php/dav/files/user/Samata</small>
+          </div>
+          <input
+            class="input"
+            type="url"
+            placeholder="https://..."
+            bind:value={webdavUrl}
+            style="width: 240px;"
+          />
+        </div>
+        <div class="group-row">
+          <div class="row-label">Логин</div>
+          <input
+            class="input"
+            type="text"
+            placeholder="username"
+            bind:value={webdavUsername}
+            style="width: 240px;"
+          />
+        </div>
+        <div class="group-row">
+          <div class="row-label">
+            Пароль
+            {#if sync.status?.webdavHasPassword && !webdavPassword}
+              <small>Пароль сохранён</small>
+            {/if}
+          </div>
+          <input
+            class="input"
+            type="password"
+            placeholder={sync.status?.webdavHasPassword ? '••••••••' : 'password'}
+            bind:value={webdavPassword}
+            style="width: 240px;"
+          />
+        </div>
+        <div class="group-row">
+          <div class="row-label"></div>
+          <div style="display: flex; gap: 8px;">
+            <button
+              class="btn small raised"
+              disabled={sync.syncing || !webdavUrl.trim()}
+              onclick={() => void sync.setWebdav(webdavUrl.trim(), webdavUsername.trim(), webdavPassword || null)}
+            >Подключить</button>
+            {#if sync.status?.mode === 'webdav'}
+              <button
+                class="btn small raised"
+                disabled={sync.syncing}
+                onclick={() => void sync.setWebdav(null, null, null)}
+              >{t('settings.sync.disconnect')}</button>
+            {/if}
+          </div>
+        </div>
+      {/if}
+
+      {#if sync.status?.mode && sync.status.mode !== 'none'}
         <div class="group-row">
           <div class="row-label">
             {t('settings.sync.status')}

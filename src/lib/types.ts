@@ -603,7 +603,11 @@ export interface CreatedRow {
 }
 
 export interface SyncStatus {
+  mode: 'none' | 'folder' | 'webdav';
   folder: string | null;
+  webdavUrl: string | null;
+  webdavUsername: string | null;
+  webdavHasPassword: boolean;
   deviceId: string;
   lastSync: number | null;
   pending: number;

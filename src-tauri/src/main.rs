@@ -189,6 +189,7 @@ fn main() {
             commands::sync_status,
             commands::sync_set_folder,
             commands::sync_now,
+            commands::sync_set_webdav,
             commands::set_tray_settings,
             commands::show_from_tray,
             commands::check_update,

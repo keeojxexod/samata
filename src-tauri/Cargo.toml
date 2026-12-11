@@ -1,6 +1,6 @@
 [package]
 name = "samata"
-version = "3.0.8"
+version = "3.0.9"
 description = "Samata - a fast, local-first notes workspace"
 authors = ["Kusule"]
 license = "AGPL-3.0-or-later"
@@ -20,7 +20,7 @@ tauri-plugin-global-shortcut = "2"
 tauri-plugin-notification = "2"
 # Updates from GitHub releases, and restarting into them.
 tauri-plugin-process = "2"
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy", "json"] }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider", "system-proxy", "json"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 semver = "1"
 serde = { version = "1", features = ["derive"] }

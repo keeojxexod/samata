@@ -594,6 +594,14 @@ kbd {
 
 /* ----------------------------------------------------------------- shared */
 
+/* Linux WebKitGTK (especially in VMs without GPU) burns CPU on large backdrop-filter blurs. */
+html.platform-linux *,
+html.platform-linux *::before,
+html.platform-linux *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
 /* Frosted material for menus and popovers. */
 .popover {
   background: var(--material);

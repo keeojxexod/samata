@@ -752,6 +752,22 @@ pub fn sync_set_folder(app: AppHandle, db: State<Db>, folder: Option<String>) ->
 }
 
 #[tauri::command(async)]
+pub fn sync_set_webdav(
+    app: AppHandle,
+    db: State<Db>,
+    url: Option<String>,
+    username: Option<String>,
+    password: Option<String>,
+) -> Result<SyncStatus> {
+    let status = db.set_webdav_config(url.as_deref(), username.as_deref(), password.as_deref())?;
+    crate::sync::update_folder_watcher(&app, None);
+    if status.pulled > 0 {
+        let _ = app.emit("td-sync-applied", ());
+    }
+    Ok(status)
+}
+
+#[tauri::command(async)]
 pub fn recover_db(db: State<Db>) -> Result<()> {
     db.recover_connections()
 }
