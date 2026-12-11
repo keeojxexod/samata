@@ -291,9 +291,9 @@
           else void store.ensureDaily(clock.today).then((m) => m && split.show(m.id));
         },
       };
-      const rest = pages.filter((r) => !todayMeta || r.key !== `p:${todayMeta.id}`).slice(0, 7);
+      const rest = pages.filter((r) => !todayMeta || r.key !== `p:${todayMeta.id}`).slice(0, 29);
       out.push(todayRow, ...rest);
-      return out;
+      return out.slice(0, 30);
     }
 
     // "#exam" lists matching tags first.
