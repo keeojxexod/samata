@@ -63,6 +63,7 @@
   let jumpingUntil = 0;
 
   let syncModeTab = $state<'folder' | 'webdav'>('folder');
+  let syncTabInitialized = false;
   let webdavUrl = $state('');
   let webdavUsername = $state('');
   let webdavPassword = $state('');
@@ -70,8 +71,11 @@
   $effect(() => {
     const st = sync.status;
     if (!st) return;
-    if (st.mode === 'webdav') syncModeTab = 'webdav';
-    else if (st.mode === 'folder') syncModeTab = 'folder';
+    if (!syncTabInitialized) {
+      syncTabInitialized = true;
+      if (st.mode === 'webdav') syncModeTab = 'webdav';
+      else if (st.mode === 'folder') syncModeTab = 'folder';
+    }
     if (!webdavUrl && st.webdavUrl) webdavUrl = st.webdavUrl;
     if (!webdavUsername && st.webdavUsername) webdavUsername = st.webdavUsername;
   });
@@ -673,7 +677,7 @@
           Способ синхронизации
           <small>Выберите папку или сервер WebDAV</small>
         </div>
-        <select class="field" bind:value={syncModeTab} aria-label="Способ синхронизации" style="width: 260px;">
+        <select class="field language" bind:value={syncModeTab} aria-label="Способ синхронизации" style="width: 240px; flex: none;">
           <option value="folder">Папка</option>
           <option value="webdav">WebDAV</option>
         </select>
@@ -692,16 +696,16 @@
         </div>
       {:else}
         <div class="group-row">
-          <div class="row-label">
+          <div class="row-label" style="min-width: 0;">
             URL сервера WebDAV
-            <small>Например: https://cloud.example.com/remote.php/dav/files/user/Samata</small>
+            <small style="word-break: break-all;">https://cloud.example.com/remote.php/dav/files/user/Samata</small>
           </div>
           <input
             class="field"
             type="url"
             placeholder="https://..."
             bind:value={webdavUrl}
-            style="width: 260px;"
+            style="width: 240px; flex: none;"
           />
         </div>
         <div class="group-row">
@@ -711,7 +715,7 @@
             type="text"
             placeholder="username"
             bind:value={webdavUsername}
-            style="width: 260px;"
+            style="width: 240px; flex: none;"
           />
         </div>
         <div class="group-row">
@@ -726,18 +730,18 @@
             type="password"
             placeholder={sync.status?.webdavHasPassword ? '••••••••' : 'password'}
             bind:value={webdavPassword}
-            style="width: 260px;"
+            style="width: 240px; flex: none;"
           />
         </div>
         <div class="group-row">
-          <div class="row-label"></div>
-          <div style="display: flex; gap: 8px;">
+          <div class="row-label">Подключение</div>
+          <div style="display: flex; gap: 8px; flex: none;">
             <button
               class="btn small raised"
               disabled={sync.syncing || !webdavUrl.trim()}
               onclick={() => void sync.setWebdav(webdavUrl.trim(), webdavUsername.trim(), webdavPassword || null)}
             >Подключить</button>
-            {#if sync.status?.mode === 'webdav'}
+            {#if sync.status?.mode === 'webdav' || sync.status?.webdavUrl}
               <button
                 class="btn small raised"
                 disabled={sync.syncing}
