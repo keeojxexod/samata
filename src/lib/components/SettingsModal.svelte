@@ -677,7 +677,7 @@
           Способ синхронизации
           <small>Выберите папку или сервер WebDAV</small>
         </div>
-        <select class="field language" bind:value={syncModeTab} aria-label="Способ синхронизации" style="width: 240px; flex: none;">
+        <select class="field" bind:value={syncModeTab} aria-label="Способ синхронизации" style="width: 240px; flex: none; box-sizing: border-box;">
           <option value="folder">Папка</option>
           <option value="webdav">WebDAV</option>
         </select>
@@ -705,7 +705,7 @@
             type="url"
             placeholder="https://..."
             bind:value={webdavUrl}
-            style="width: 240px; flex: none;"
+            style="width: 240px; flex: none; box-sizing: border-box;"
           />
         </div>
         <div class="group-row">
@@ -715,7 +715,7 @@
             type="text"
             placeholder="username"
             bind:value={webdavUsername}
-            style="width: 240px; flex: none;"
+            style="width: 240px; flex: none; box-sizing: border-box;"
           />
         </div>
         <div class="group-row">
@@ -730,7 +730,7 @@
             type="password"
             placeholder={sync.status?.webdavHasPassword ? '••••••••' : 'password'}
             bind:value={webdavPassword}
-            style="width: 240px; flex: none;"
+            style="width: 240px; flex: none; box-sizing: border-box;"
           />
         </div>
         <div class="group-row">
@@ -741,13 +741,11 @@
               disabled={sync.syncing || !webdavUrl.trim()}
               onclick={() => void sync.setWebdav(webdavUrl.trim(), webdavUsername.trim(), webdavPassword || null)}
             >Подключить</button>
-            {#if sync.status?.mode === 'webdav' || sync.status?.webdavUrl}
-              <button
-                class="btn small raised"
-                disabled={sync.syncing}
-                onclick={() => void sync.setWebdav(null, null, null)}
-              >{t('settings.sync.disconnect')}</button>
-            {/if}
+            <button
+              class="btn small raised"
+              disabled={sync.syncing || (sync.status?.mode !== 'webdav' && !sync.status?.webdavUrl)}
+              onclick={() => void sync.setWebdav(null, null, null)}
+            >{t('settings.sync.disconnect')}</button>
           </div>
         </div>
       {/if}
