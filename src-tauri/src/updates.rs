@@ -553,10 +553,50 @@ try {
         Ok(())
     }
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(appimage_path) = std::env::var_os("APPIMAGE") {
+            use std::os::unix::fs::PermissionsExt;
+            let target = std::path::PathBuf::from(appimage_path);
+            let mut perms = std::fs::metadata(installer)
+                .map_err(|e| format!("Failed to read downloaded AppImage metadata: {e}"))?
+                .permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(installer, perms)
+                .map_err(|e| format!("Failed to mark downloaded AppImage executable: {e}"))?;
+
+            let tmp_target = target.with_extension("AppImage.new");
+            std::fs::copy(installer, &tmp_target)
+                .map_err(|e| format!("Failed to copy new AppImage: {e}"))?;
+            let mut tmp_perms = std::fs::metadata(&tmp_target)
+                .map_err(|e| format!("Failed to read new AppImage metadata: {e}"))?
+                .permissions();
+            tmp_perms.set_mode(0o755);
+            let _ = std::fs::set_permissions(&tmp_target, tmp_perms);
+            std::fs::rename(&tmp_target, &target)
+                .map_err(|e| format!("Failed to replace current AppImage: {e}"))?;
+
+            std::process::Command::new(&target)
+                .spawn()
+                .map_err(|e| format!("Failed to relaunch AppImage: {e}"))?;
+
+            crate::tray::allow_exit();
+            app.exit(0);
+            return Ok(());
+        }
+
+        let _ = installer;
+        std::process::Command::new("xdg-open")
+            .arg("https://github.com/keeojxexod/samata/releases")
+            .spawn()
+            .map_err(|e| format!("Failed to open releases page: {e}"))?;
+        Ok(())
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = (app, installer);
-        Err("Automatic installer launch is currently supported on Windows".to_string())
+        Err("Automatic installer launch is currently supported on Windows and Linux AppImage".to_string())
     }
 }
 
