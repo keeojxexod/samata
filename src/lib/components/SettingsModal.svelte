@@ -54,7 +54,7 @@
     { id: 'capture', icon: 'bolt', label: t('settings.capture.title') },
     { id: 'reminders', icon: 'bell', label: t('settings.reminders.title') },
     { id: 'storage', icon: 'database', label: t('settings.storage.title') },
-    { id: 'sync', icon: 'repeat', label: t('settings.sync.title') },
+    { id: 'sync', icon: 'repeat', label: 'Синхронизация' },
     { id: 'keyboard', icon: 'keyboard', label: t('settings.keyboard.title') },
   ];
 
@@ -666,27 +666,17 @@
     </div>
     <p class="group-note">{t('settings.storage.note')}</p>
 
-    <h3 class="group-title with-icon" id="settings-sync"><Icon name="repeat" size={15} /> {t('settings.sync.title')}</h3>
+    <h3 class="group-title with-icon" id="settings-sync"><Icon name="repeat" size={15} /> Синхронизация</h3>
     <div class="group">
       <div class="group-row">
         <div class="row-label">
           Способ синхронизации
           <small>Выберите папку или сервер WebDAV</small>
         </div>
-        <div class="seg" role="radiogroup" aria-label="Способ синхронизации">
-          <button
-            type="button"
-            class="seg-btn"
-            class:active={syncModeTab === 'folder'}
-            onclick={() => (syncModeTab = 'folder')}
-          >Папка</button>
-          <button
-            type="button"
-            class="seg-btn"
-            class:active={syncModeTab === 'webdav'}
-            onclick={() => (syncModeTab = 'webdav')}
-          >WebDAV</button>
-        </div>
+        <select class="field" bind:value={syncModeTab} aria-label="Способ синхронизации" style="width: 260px;">
+          <option value="folder">Папка</option>
+          <option value="webdav">WebDAV</option>
+        </select>
       </div>
 
       {#if syncModeTab === 'folder'}
@@ -707,21 +697,21 @@
             <small>Например: https://cloud.example.com/remote.php/dav/files/user/Samata</small>
           </div>
           <input
-            class="input"
+            class="field"
             type="url"
             placeholder="https://..."
             bind:value={webdavUrl}
-            style="width: 240px;"
+            style="width: 260px;"
           />
         </div>
         <div class="group-row">
           <div class="row-label">Логин</div>
           <input
-            class="input"
+            class="field"
             type="text"
             placeholder="username"
             bind:value={webdavUsername}
-            style="width: 240px;"
+            style="width: 260px;"
           />
         </div>
         <div class="group-row">
@@ -732,11 +722,11 @@
             {/if}
           </div>
           <input
-            class="input"
+            class="field"
             type="password"
             placeholder={sync.status?.webdavHasPassword ? '••••••••' : 'password'}
             bind:value={webdavPassword}
-            style="width: 240px;"
+            style="width: 260px;"
           />
         </div>
         <div class="group-row">
