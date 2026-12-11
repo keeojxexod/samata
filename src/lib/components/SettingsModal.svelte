@@ -55,7 +55,7 @@
     { id: 'reminders', icon: 'bell', label: t('settings.reminders.title') },
     { id: 'storage', icon: 'database', label: t('settings.storage.title') },
     { id: 'sync', icon: 'repeat', label: 'Синхронизация' },
-    { id: 'keyboard', icon: 'keyboard', label: t('settings.keyboard.title') },
+    { id: 'about', icon: 'info', label: 'О программе' },
   ];
 
   let activeSection = $state<SectionId>('you');
@@ -270,29 +270,6 @@
             <span>{sec.label}</span>
           </button>
         {/each}
-      </div>
-      <div class="about settings-nav-foot">
-        <span class="about-ver">{t('settings.about.version', { version: info?.version ?? '3.0.4' })}</span>
-        <div class="about-actions">
-          {#if updates.progress !== null}
-            <span>
-              {updates.progress
-                ? t('settings.about.updatingPercent', { percent: fmt.number(Math.round(updates.progress * 100) / 100, { style: 'percent' }) })
-                : t('settings.about.updating')}
-            </span>
-          {:else if updates.available}
-            <button class="link" onclick={() => void updates.install()}>{t('settings.about.install', { version: updates.available.version })}</button>
-          {:else}
-            <button class="link" disabled={updates.checking} onclick={() => void updates.check(false)}>{updates.checking ? t('settings.about.checking') : t('settings.about.check')}</button>
-          {/if}
-          <button
-            class="link"
-            onclick={() => {
-              ui.settingsOpen = false;
-              prefs.welcomed = false;
-            }}>{t('settings.about.showWelcome')}</button
-          >
-        </div>
       </div>
     </nav>
 
@@ -777,7 +754,49 @@
     </div>
     <p class="group-note">{t('settings.sync.note')}</p>
 
-    <ShortcutsEditor />
+    <h3 class="group-title with-icon" id="settings-about"><Icon name="info" size={15} /> О программе</h3>
+    <div class="group">
+      <div class="group-row">
+        <div class="row-label">
+          <strong>Samata</strong>
+          <small>{t('settings.about.version', { version: info?.version ?? '3.0.10' })} · Локальный блокнот и базы данных</small>
+        </div>
+        {#if updates.progress !== null}
+          <span class="hint">
+            {updates.progress
+              ? t('settings.about.updatingPercent', { percent: fmt.number(Math.round(updates.progress * 100) / 100, { style: 'percent' }) })
+              : t('settings.about.updating')}
+          </span>
+        {:else if updates.available}
+          <button class="btn small raised" onclick={() => void updates.install()}>
+            {updates.readyPath ? t('app.updates.installRestart') : t('settings.about.install', { version: updates.available.version })}
+          </button>
+        {:else}
+          <button class="btn small raised" disabled={updates.checking} onclick={() => void updates.check(false)}>
+            {updates.checking ? t('settings.about.checking') : t('settings.about.check')}
+          </button>
+        {/if}
+      </div>
+      <div class="group-row">
+        <div class="row-label">
+          Лицензия
+          <small>AGPL-3.0-or-later · Открытый исходный код</small>
+        </div>
+        <a class="link" href="https://github.com/keeojxexod/samata" target="_blank" rel="noreferrer">GitHub</a>
+      </div>
+      <div class="group-row">
+        <div class="row-label">
+          Обучение
+          <small>Показать экран приветствия</small>
+        </div>
+        <button
+          class="btn small raised"
+          onclick={() => {
+            ui.settingsOpen = false;
+            prefs.welcomed = false;
+          }}>{t('settings.about.showWelcome')}</button>
+      </div>
+    </div>
     </div>
   </div>
 </Modal>
