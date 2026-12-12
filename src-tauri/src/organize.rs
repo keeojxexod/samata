@@ -58,6 +58,7 @@ pub struct InlineTask {
     pub status: String,
     pub created_at: i64,
     pub updated_at: i64,
+    pub reminder_at: Option<String>,
 }
 
 /// Result returned when an inline task is updated from the Tasks database.
@@ -385,6 +386,22 @@ fn walk_todos(node: &mut Value, f: &mut dyn FnMut(&mut Value)) {
     }
 }
 
+fn earliest_reminder_at(node: &Value) -> Option<String> {
+    let mut best: Option<String> = None;
+    if let Some(children) = node.get("content").and_then(Value::as_array) {
+        for child in children {
+            if child.get("type").and_then(Value::as_str) == Some("reminder") {
+                if let Some(at) = child.pointer("/attrs/at").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                    if best.as_ref().map_or(true, |b| at < b.as_str()) {
+                        best = Some(at.to_string());
+                    }
+                }
+            }
+        }
+    }
+    best
+}
+
 impl Db {
     pub fn list_tags(&self) -> Result<Vec<Tag>> {
         let conn = self.conn();
@@ -665,7 +682,8 @@ impl Db {
                     };
                     let created_at = if item_created > 0 { item_created } else { page_created_at };
                     let updated_at = if item_updated > 0 { item_updated } else { page_updated_at };
-                    out.push(InlineTask { id, page_id: page_id.clone(), index, text, status, created_at, updated_at });
+                    let reminder_at = earliest_reminder_at(&first);
+                    out.push(InlineTask { id, page_id: page_id.clone(), index, text, status, created_at, updated_at, reminder_at });
                 }
             } else if let Ok(items) = serde_json::from_str::<Vec<(usize, String, String, Value)>>(&raw) {
                 for (index, task_id, status, first) in items {
@@ -678,6 +696,7 @@ impl Db {
                     } else {
                         format!("{page_id}:{task_id}")
                     };
+                    let reminder_at = earliest_reminder_at(&first);
                     out.push(InlineTask {
                         id,
                         page_id: page_id.clone(),
@@ -686,6 +705,7 @@ impl Db {
                         status,
                         created_at: page_created_at,
                         updated_at: page_updated_at,
+                        reminder_at,
                     });
                 }
             }

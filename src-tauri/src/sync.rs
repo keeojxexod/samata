@@ -233,8 +233,14 @@ impl WebDavTransport {
             .timeout(std::time::Duration::from_secs(30))
             .build()
             .map_err(|e| crate::db::Error(e.to_string()))?;
+        let trimmed = base_url.trim_end_matches('/');
+        let base_url = if trimmed.ends_with("/samata") {
+            trimmed.to_string()
+        } else {
+            format!("{trimmed}/samata")
+        };
         Ok(Self {
-            base_url: base_url.trim_end_matches('/').to_string(),
+            base_url,
             username,
             password,
             client,
@@ -259,6 +265,17 @@ impl WebDavTransport {
     }
 
     fn ensure_collection(&self, rel: &str) -> Result<()> {
+        let mkcol_root = reqwest::Method::from_bytes(b"MKCOL").unwrap();
+        let root_resp = self
+            .req(mkcol_root, "")
+            .send()
+            .map_err(|e| crate::db::Error(e.to_string()))?;
+        let root_status = root_resp.status().as_u16();
+        if root_status != 201 && root_status != 405 && root_status != 200 && root_status != 204 {
+            if root_status >= 400 && root_status != 409 {
+                return fail(&format!("WebDAV MKCOL samata failed: HTTP {root_status}"));
+            }
+        }
         let mut acc = String::new();
         for seg in rel.split('/').filter(|s| !s.is_empty()) {
             if !acc.is_empty() {

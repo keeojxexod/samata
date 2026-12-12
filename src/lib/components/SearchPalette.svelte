@@ -239,44 +239,6 @@
       };
     });
     if (!q) {
-      for (const id of store.recentOpened) {
-        if (seenPageIds.has(id)) continue;
-        const meta = store.byId.get(id);
-        if (!meta || meta.deletedAt) continue;
-        seenPageIds.add(id);
-        const sysIcon = id === TASKS_DB_ID ? 'check-square' : id === ALL_PAGES_DB_ID ? 'table' : undefined;
-        out.push({
-          key: `recent:${id}`,
-          group: 'recent',
-          title: pageDisplayTitle(meta, clock.today) || t('common.untitled'),
-          emoji: sysIcon ? undefined : meta.icon || undefined,
-          icon: sysIcon ?? (meta.icon ? undefined : meta.kind === 'database' ? 'database' : 'page'),
-          path: pathOf(id) || undefined,
-          meta: relativeTime(meta.updatedAt),
-          run: () => store.open(id),
-          side: () => split.show(id),
-        });
-      }
-    }
-    if (q) {
-      for (const p of store.all) {
-        if (p.kind !== 'daily' || p.deletedAt || seenPageIds.has(p.id)) continue;
-        if (!matchesDailySearch(p.title, q, clock.today)) continue;
-        seenPageIds.add(p.id);
-        pages.unshift({
-          key: `p:${p.id}`,
-          group: 'pages',
-          title: pageDisplayTitle(p, clock.today),
-          emoji: p.icon || undefined,
-          icon: p.icon ? undefined : 'page',
-          path: p.title,
-          meta: relativeTime(p.updatedAt),
-          run: () => store.open(p.id),
-          side: () => split.show(p.id),
-        });
-      }
-    }
-    if (!q) {
       const todayMeta = store.dailyByDate.get(clock.today);
       const todayRow: Row = {
         key: `daily:${clock.today}`,
@@ -291,9 +253,46 @@
           else void store.ensureDaily(clock.today).then((m) => m && split.show(m.id));
         },
       };
-      const rest = pages.filter((r) => !todayMeta || r.key !== `p:${todayMeta.id}`).slice(0, 29);
-      out.push(todayRow, ...rest);
+      const recentRows: Row[] = [];
+      const seenRecent = new Set<string>();
+      if (todayMeta) seenRecent.add(todayMeta.id);
+      for (const id of store.recentOpened) {
+        if (seenRecent.has(id)) continue;
+        const meta = store.byId.get(id);
+        if (!meta || meta.deletedAt) continue;
+        seenRecent.add(id);
+        const sysIcon = id === TASKS_DB_ID ? 'check-square' : id === ALL_PAGES_DB_ID ? 'table' : undefined;
+        recentRows.push({
+          key: `recent:${id}`,
+          group: 'recent',
+          title: pageDisplayTitle(meta, clock.today) || t('common.untitled'),
+          emoji: sysIcon ? undefined : meta.icon || undefined,
+          icon: sysIcon ?? (meta.icon ? undefined : meta.kind === 'database' ? 'database' : 'page'),
+          path: pathOf(id) || undefined,
+          meta: relativeTime(meta.updatedAt),
+          run: () => store.open(id),
+          side: () => split.show(id),
+        });
+      }
+      const rest = pages.filter((r) => !seenRecent.has(r.key.slice(2)));
+      out.push(todayRow, ...recentRows, ...rest);
       return out.slice(0, 30);
+    }
+    for (const p of store.all) {
+      if (p.kind !== 'daily' || p.deletedAt || seenPageIds.has(p.id)) continue;
+      if (!matchesDailySearch(p.title, q, clock.today)) continue;
+      seenPageIds.add(p.id);
+      pages.unshift({
+        key: `p:${p.id}`,
+        group: 'pages',
+        title: pageDisplayTitle(p, clock.today),
+        emoji: p.icon || undefined,
+        icon: p.icon ? undefined : 'page',
+        path: p.title,
+        meta: relativeTime(p.updatedAt),
+        run: () => store.open(p.id),
+        side: () => split.show(p.id),
+      });
     }
 
     // "#exam" lists matching tags first.

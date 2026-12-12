@@ -414,7 +414,7 @@ class Databases {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length) {
-          const validPropIds = new Set(['title', 'status', 'page', 'created', 'edited']);
+          const validPropIds = new Set(['title', 'status', 'page', 'reminder', 'created', 'edited']);
           views = parsed
             .filter((v: DbView) => v && ['table', 'board', 'list'].includes(v.type))
             .map((v: DbView) => {
@@ -441,8 +441,9 @@ class Databases {
         config: { options: TASK_STATUS_OPTIONS.map((o) => ({ ...o })) },
       },
       { id: 'page', name: t('common.page'), type: 'relation', sortKey: 'a2', config: { database: ALL_PAGES_DB_ID } },
-      { id: 'created', name: t('database.types.created'), type: 'created', sortKey: 'a3', config: {} },
-      { id: 'edited', name: t('database.types.edited'), type: 'edited', sortKey: 'a4', config: {} },
+      { id: 'reminder', name: 'Напоминание', type: 'date', sortKey: 'a3', config: {} },
+      { id: 'created', name: t('database.types.created'), type: 'created', sortKey: 'a4', config: {} },
+      { id: 'edited', name: t('database.types.edited'), type: 'edited', sortKey: 'a5', config: {} },
     ];
     try {
       const rawProps = localStorage.getItem('samata:inline_tasks_properties_v2');
@@ -487,6 +488,7 @@ class Databases {
           title: task.text,
           status: task.status,
           page: [task.pageId],
+          ...(task.reminderAt ? { reminder: { start: task.reminderAt } } : {}),
         },
       });
     }

@@ -288,6 +288,7 @@ export interface InlineTask {
   status: string;
   createdAt: number;
   updatedAt: number;
+  reminderAt?: string | null;
 }
 
 export interface UpdateInlineTaskResult {
